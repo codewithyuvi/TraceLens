@@ -1,0 +1,16 @@
+{
+  "name": "llm-observability-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "db:generate": "npm --workspace=packages/db run generate",
+    "db:push": "npm --workspace=packages/db run push",
+    "db:studio": "npm --workspace=packages/db run studio"
+  }
+}

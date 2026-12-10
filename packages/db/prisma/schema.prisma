@@ -1,0 +1,95 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id             String          @id @default(cuid())
+  name           String
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  apiKeys        ApiKey[]
+  promptVersions PromptVersion[]
+  datasets       GoldenDataset[]
+  evalRuns       EvalRun[]
+}
+
+model ApiKey {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  name      String
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  lastUsed  DateTime?
+}
+
+model PromptVersion {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  version   Int
+  template  String
+  model     String    @default("gpt-4o-mini")
+  isActive  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  evalRuns  EvalRun[]
+
+  @@unique([projectId, name, version])
+}
+
+model GoldenDataset {
+  id          String              @id @default(cuid())
+  projectId   String
+  project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  createdAt   DateTime            @default(now())
+  items       GoldenDatasetItem[]
+  evalRuns    EvalRun[]
+}
+
+model GoldenDatasetItem {
+  id             String        @id @default(cuid())
+  datasetId      String
+  dataset        GoldenDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  input          String
+  expectedOutput String
+  criteria       String?
+  createdAt      DateTime      @default(now())
+  evalResults    EvalResult[]
+}
+
+model EvalRun {
+  id              String        @id @default(cuid())
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  datasetId       String
+  dataset         GoldenDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  promptVersionId String
+  promptVersion   PromptVersion @relation(fields: [promptVersionId], references: [id], onDelete: Cascade)
+  status          String        @default("pending") // pending | running | completed | failed
+  avgScore        Float?
+  commitSha       String?
+  createdAt       DateTime      @default(now())
+  completedAt     DateTime?
+  results         EvalResult[]
+}
+
+model EvalResult {
+  id        String            @id @default(cuid())
+  evalRunId String
+  evalRun   EvalRun           @relation(fields: [evalRunId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      GoldenDatasetItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  output    String
+  score     Float
+  reasoning String
+  latencyMs Float?
+  createdAt DateTime          @default(now())
+}

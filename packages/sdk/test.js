@@ -1,16 +1,8 @@
 const { init } = require('./dist/index.js');
 
-// Mock fetch so we can inspect the payload without needing the Ingest API yet
-globalThis.fetch = async (url, opts) => {
-  console.log('URL:', url);
-  console.log('Headers:', opts.headers);
-  console.log('Body:', JSON.stringify(JSON.parse(opts.body), null, 2));
-  return { ok: true, status: 202 };
-};
-
 async function main() {
   const client = init({
-    apiKey: 'tl_74ab8f9e7d6e2ae216d4214aa58b17a8',
+    apiKey: 'tl_4dbc6789e715399a08ef74058d90c968',
     endpoint: 'http://localhost:4000',
   });
 

@@ -10,7 +10,7 @@ globalThis.fetch = async (url, opts) => {
 
 async function main() {
   const client = init({
-    apiKey: 'test-key-123',
+    apiKey: 'tl_74ab8f9e7d6e2ae216d4214aa58b17a8',
     endpoint: 'http://localhost:4000',
   });
 

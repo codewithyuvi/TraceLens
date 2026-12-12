@@ -11,6 +11,7 @@
     "infra:down": "docker compose down",
     "db:generate": "npm --workspace=packages/db run generate",
     "db:push": "npm --workspace=packages/db run push",
-    "db:studio": "npm --workspace=packages/db run studio"
+    "db:studio": "npm --workspace=packages/db run studio",
+    "eval:ci": "node scripts/ci-eval.mjs"
   }
 }

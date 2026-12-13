@@ -149,7 +149,7 @@ export class ObservabilityClient {
 
         const batch = this.queue.splice(0, this.queue.length);
         try {
-            await fetch(`${this.endpoint}/v1/traces`, {
+            const res = await fetch(`${this.endpoint}/v1/traces`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -157,6 +157,9 @@ export class ObservabilityClient {
                 },
                 body: JSON.stringify({ events: batch }),
             });
+            if (!res.ok) {
+                console.error(`[llm-obs-sdk] Server rejected ${batch.length} events (HTTP ${res.status})`);
+            }
         } catch (err) {
             // Never crash the host AI app on network errors
             console.error('[llm-obs-sdk] Flush failed:', err);

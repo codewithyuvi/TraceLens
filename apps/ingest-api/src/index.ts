@@ -6,6 +6,21 @@ import { createRateLimiter, limitFromEnv } from './rate-limit';
 const app = express();
 const PORT = Number(process.env.INGEST_PORT || 4000);
 
+const MAX_EVENTS_PER_REQUEST = 1000;
+
+// Per client address, checked before the body is read or the key is looked up,
+// so floods of invalid requests stay cheap
+const takeIpSlot = createRateLimiter(limitFromEnv(process.env.INGEST_IP_RATE_LIMIT, 2400));
+
+app.use('/v1', (req, res, next) => {
+    const retryAfter = takeIpSlot(req.ip ?? 'unknown');
+    if (retryAfter) {
+        res.status(429).set('Retry-After', String(retryAfter)).json({ error: 'Rate limit exceeded' });
+        return;
+    }
+    next();
+});
+
 app.use(express.json({ limit: '2mb' }));
 
 // Requests per minute that one project may send
@@ -66,6 +81,11 @@ app.post('/v1/traces', async (req, res) => {
 
     if (!Array.isArray(events) || events.length === 0) {
         res.status(400).json({ error: 'events must be a non-empty array' });
+        return;
+    }
+
+    if (events.length > MAX_EVENTS_PER_REQUEST) {
+        res.status(413).json({ error: `At most ${MAX_EVENTS_PER_REQUEST} events per request` });
         return;
     }
 

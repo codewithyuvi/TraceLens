@@ -12,6 +12,7 @@
     "db:generate": "npm --workspace=packages/db run generate",
     "db:push": "npm --workspace=packages/db run push",
     "db:studio": "npm --workspace=packages/db run studio",
-    "eval:ci": "node scripts/ci-eval.mjs"
+    "eval:ci": "node scripts/ci-eval.mjs",
+    "projects:claim": "node --env-file=.env scripts/claim-projects.mjs"
   }
 }

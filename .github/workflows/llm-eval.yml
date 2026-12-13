@@ -20,6 +20,7 @@ jobs:
       - name: Run Golden Dataset Eval Gate
         env:
           TRACELENS_URL: ${{ secrets.TRACELENS_URL }}
+          TRACELENS_API_KEY: ${{ secrets.TRACELENS_API_KEY }}
           PROJECT_ID: ${{ secrets.PROJECT_ID }}
           DATASET_ID: ${{ secrets.DATASET_ID }}
           PROMPT_VERSION_ID: ${{ secrets.PROMPT_VERSION_ID }}

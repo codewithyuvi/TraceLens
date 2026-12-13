@@ -2,14 +2,15 @@
 // Runs an evaluation against a Golden Dataset and fails the build if avgScore < MIN_SCORE.
 
 const baseUrl = (process.env.TRACELENS_URL || 'http://localhost:3002').replace(/\/+$/, '');
+const apiKey = process.env.TRACELENS_API_KEY;
 const projectId = process.env.PROJECT_ID;
 const datasetId = process.env.DATASET_ID;
 const promptVersionId = process.env.PROMPT_VERSION_ID;
 const minScore = Number(process.env.MIN_SCORE || 0.7);
 const commitSha = process.env.GITHUB_SHA || 'local';
 
-if (!projectId || !datasetId || !promptVersionId) {
-  console.error('Missing required env vars: PROJECT_ID, DATASET_ID, PROMPT_VERSION_ID');
+if (!apiKey || !projectId || !datasetId || !promptVersionId) {
+  console.error('Missing required env vars: TRACELENS_API_KEY, PROJECT_ID, DATASET_ID, PROMPT_VERSION_ID');
   process.exit(1);
 }
 
@@ -18,7 +19,7 @@ async function main() {
 
   const res = await fetch(`${baseUrl}/api/evals`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
     body: JSON.stringify({ projectId, datasetId, promptVersionId, commitSha }),
   });
 

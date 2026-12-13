@@ -7,9 +7,29 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+  projects     Project[]
+}
+
+model Session {
+  id        String   @id // SHA-256 of the cookie token, never the token itself
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
 model Project {
   id             String          @id @default(cuid())
   name           String
+  // Null for projects created before login existed (see scripts/claim-projects.mjs)
+  userId         String?
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   apiKeys        ApiKey[]

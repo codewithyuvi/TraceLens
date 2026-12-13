@@ -2,8 +2,11 @@ import express from 'express';
 import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
 import { createRateLimiter, limitFromEnv } from './rate-limit';
+import { redactEvent } from './redact';
 
 const app = express();
+// On unless explicitly turned off
+const REDACT = process.env.REDACT_TRACES !== 'false';
 const PORT = Number(process.env.INGEST_PORT || 4000);
 
 const MAX_EVENTS_PER_REQUEST = 1000;
@@ -90,7 +93,8 @@ app.post('/v1/traces', async (req, res) => {
     }
 
     try {
-        await publishEvents(projectId, events);
+        // Redact before queuing, so secrets never reach Kafka or ClickHouse
+        await publishEvents(projectId, REDACT ? events.map(redactEvent) : events);
         res.status(202).json({ accepted: events.length });
     } catch (err) {
         console.error('[ingest-api] Failed to publish to Kafka:', err);

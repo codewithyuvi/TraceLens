@@ -1,11 +1,15 @@
 import express from 'express';
 import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
+import { createRateLimiter, limitFromEnv } from './rate-limit';
 
 const app = express();
 const PORT = Number(process.env.INGEST_PORT || 4000);
 
 app.use(express.json({ limit: '2mb' }));
+
+// Requests per minute that one project may send
+const takeProjectSlot = createRateLimiter(limitFromEnv(process.env.INGEST_RATE_LIMIT, 1200));
 
 // Looked up on every request (not cached) so a revoked key stops working immediately
 async function resolveProjectId(apiKey: string): Promise<string | null> {
@@ -47,6 +51,12 @@ app.post('/v1/traces', async (req, res) => {
     }
     if (!projectId) {
         res.status(401).json({ error: 'Invalid API key' });
+        return;
+    }
+
+    const retryAfter = takeProjectSlot(projectId);
+    if (retryAfter) {
+        res.status(429).set('Retry-After', String(retryAfter)).json({ error: 'Rate limit exceeded' });
         return;
     }
 

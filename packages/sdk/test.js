@@ -1,8 +1,11 @@
 const { init } = require('./dist/index.js');
 
 async function main() {
+  if (!process.env.TRACELENS_API_KEY) {
+    throw new Error('Set TRACELENS_API_KEY to a project API key first');
+  }
   const client = init({
-    apiKey: 'tl_4dbc6789e715399a08ef74058d90c968',
+    apiKey: process.env.TRACELENS_API_KEY,
     endpoint: 'http://localhost:4000',
   });
 

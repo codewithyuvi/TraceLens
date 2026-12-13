@@ -9,6 +9,7 @@
   "scripts": {
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
+    "db:hash-keys": "node --env-file=.env scripts/hash-api-keys.mjs",
     "db:generate": "npm --workspace=packages/db run generate",
     "db:push": "npm --workspace=packages/db run push",
     "db:studio": "npm --workspace=packages/db run studio",

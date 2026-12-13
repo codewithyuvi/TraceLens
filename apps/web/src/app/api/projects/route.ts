@@ -1,7 +1,12 @@
-import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@llm-obs/db';
+import { newApiKey, prisma } from '@llm-obs/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
+
+// Never send key hashes to the browser
+const apiKeys = {
+    select: { id: true, name: true, preview: true, createdAt: true, lastUsed: true },
+    orderBy: { createdAt: 'asc' },
+} as const;
 
 export async function GET() {
     const user = await getCurrentUser();
@@ -9,7 +14,7 @@ export async function GET() {
 
     const projects = await prisma.project.findMany({
         where: { userId: user.id },
-        include: { apiKeys: true },
+        include: { apiKeys },
         orderBy: { createdAt: 'desc' },
     });
     return NextResponse.json({ projects });
@@ -24,17 +29,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Project name is required' }, { status: 400 });
     }
 
-    const key = `tl_${crypto.randomBytes(16).toString('hex')}`;
+    const { key, keyHash, preview } = newApiKey();
     const project = await prisma.project.create({
         data: {
             name: name.trim(),
             userId: user.id,
             apiKeys: {
-                create: { name: 'Default Key', key },
+                create: { name: 'Default Key', keyHash, preview },
             },
         },
-        include: { apiKeys: true },
+        include: { apiKeys },
     });
 
-    return NextResponse.json({ project }, { status: 201 });
+    // The only time the full key is ever sent
+    return NextResponse.json({ project, key }, { status: 201 });
 }

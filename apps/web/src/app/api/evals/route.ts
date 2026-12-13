@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@llm-obs/db';
+import { hashApiKey, prisma } from '@llm-obs/db';
 import { runEvaluation } from '@/lib/evaluator';
 import { getCurrentUser, getOwnedProjectIds, notFound, unauthorized } from '@/lib/auth';
 
@@ -7,7 +7,7 @@ import { getCurrentUser, getOwnedProjectIds, notFound, unauthorized } from '@/li
 async function allowedProjectIds(req: NextRequest): Promise<string[] | null> {
     const apiKey = req.headers.get('x-api-key');
     if (apiKey) {
-        const record = await prisma.apiKey.findUnique({ where: { key: apiKey } });
+        const record = await prisma.apiKey.findUnique({ where: { keyHash: hashApiKey(apiKey) } });
         return record ? [record.projectId] : null;
     }
     const user = await getCurrentUser();

@@ -1,5 +1,5 @@
 import express from 'express';
-import { prisma } from '@llm-obs/db';
+import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
 
 const app = express();
@@ -7,22 +7,22 @@ const PORT = Number(process.env.INGEST_PORT || 4000);
 
 app.use(express.json({ limit: '2mb' }));
 
-// In-memory cache: apiKey -> projectId
-const apiKeyCache = new Map<string, string>();
-
+// Looked up on every request (not cached) so a revoked key stops working immediately
 async function resolveProjectId(apiKey: string): Promise<string | null> {
-    if (apiKeyCache.has(apiKey)) {
-        return apiKeyCache.get(apiKey)!;
-    }
-
     const record = await prisma.apiKey.findUnique({
-        where: { key: apiKey },
-        select: { projectId: true },
+        where: { keyHash: hashApiKey(apiKey) },
+        select: { id: true, projectId: true, lastUsed: true },
     });
 
     if (!record) return null;
 
-    apiKeyCache.set(apiKey, record.projectId);
+    // Written at most once a minute per key
+    if (!record.lastUsed || Date.now() - record.lastUsed.getTime() > 60_000) {
+        await prisma.apiKey.updateMany({
+            where: { id: record.id },
+            data: { lastUsed: new Date() },
+        });
+    }
     return record.projectId;
 }
 
@@ -37,7 +37,14 @@ app.post('/v1/traces', async (req, res) => {
         return;
     }
 
-    const projectId = await resolveProjectId(apiKey);
+    let projectId: string | null;
+    try {
+        projectId = await resolveProjectId(apiKey);
+    } catch (err) {
+        console.error('[ingest-api] Failed to check API key:', err);
+        res.status(503).json({ error: 'Could not check API key' });
+        return;
+    }
     if (!projectId) {
         res.status(401).json({ error: 'Invalid API key' });
         return;

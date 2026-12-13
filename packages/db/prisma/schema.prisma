@@ -40,7 +40,8 @@ model Project {
 
 model ApiKey {
   id        String   @id @default(cuid())
-  key       String   @unique
+  keyHash   String   @unique // SHA-256; the key itself is never stored
+  preview   String // e.g. "tl_4dbc...c968", to tell keys apart
   name      String
   projectId String
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)

@@ -2,7 +2,59 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ink: #131c26;
+  --muted: #56636f;
+  --line: #e2e6ea;
+  --soft: #f4f6f8;
+  --blue: #1c3d8c;
+  --blue-soft: #e9eefb;
+  --bar: #4f6fc4;
+  --gold: #ffd257;
+  --gold-soft: #fff4d1;
+  --red: #b3261e;
+  --red-soft: #fbeae8;
+  --green: #146c43;
+  --green-soft: #e5f3ec;
+}
+
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: #fff;
+  color: var(--ink);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn border-brand bg-brand text-white hover:brightness-110;
+  }
+  .btn-secondary {
+    @apply btn border-line bg-white text-ink hover:bg-soft;
+  }
+  .field {
+    @apply rounded-md border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-brand focus:outline focus:outline-2 focus:outline-brand-soft;
+  }
+  .panel {
+    @apply overflow-hidden rounded-lg border border-line bg-white;
+  }
+  .panel-head {
+    @apply flex flex-wrap items-center justify-between gap-2 border-b border-line bg-soft px-4 py-3 text-sm font-semibold;
+  }
+  .tag {
+    @apply inline-block rounded px-2 py-0.5 text-xs font-semibold;
+  }
+  .tag-good {
+    @apply tag bg-good-soft text-good;
+  }
+  .tag-bad {
+    @apply tag bg-bad-soft text-bad;
+  }
+  .tag-neutral {
+    @apply tag bg-brand-soft text-brand;
+  }
+  .text-link {
+    @apply font-medium text-brand hover:underline;
+  }
 }

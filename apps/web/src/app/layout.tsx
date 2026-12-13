@@ -1,41 +1,21 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { IBM_Plex_Mono, IBM_Plex_Sans, Schibsted_Grotesk } from 'next/font/google';
 import './globals.css';
-import { getCurrentUser } from '@/lib/auth';
-import { LogoutButton } from './logout-button';
+
+const body = IBM_Plex_Sans({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-body' });
+const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono' });
+const display = Schibsted_Grotesk({ subsets: ['latin'], variable: '--font-display' });
 
 export const metadata: Metadata = {
-  title: 'TraceLens — LLM Observability & Eval Platform',
-  description: 'Google Analytics + testing tool for AI apps',
+  title: 'TraceLens, traces and evals for AI apps',
+  description:
+    'Record every search, prompt and model call behind a reply, then score new prompt versions before you ship them.',
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
-
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
-        <nav className="border-b border-zinc-800 bg-zinc-900/70 px-6 py-3">
-          <div className="mx-auto flex max-w-6xl items-center justify-between">
-            <Link href="/" className="text-lg font-bold tracking-tight text-sky-400">
-              TraceLens
-            </Link>
-            {user && (
-            <div className="flex items-center gap-6 text-sm font-medium text-zinc-300">
-              <Link href="/" className="hover:text-white">
-                Traces
-              </Link>
-              <Link href="/prompts" className="hover:text-white">
-                Prompts &amp; Keys
-              </Link>
-              <span className="text-zinc-500">{user.email}</span>
-              <LogoutButton />
-            </div>
-            )}
-          </div>
-        </nav>
-        <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
-      </body>
+    <html lang="en" className={`${body.variable} ${mono.variable} ${display.variable}`}>
+      <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );
 }

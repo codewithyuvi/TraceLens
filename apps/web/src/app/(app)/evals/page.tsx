@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
+
+// The same default the CI gate uses (scripts/ci-eval.mjs)
+const PASS_SCORE = 0.7;
 
 interface Project {
     id: string;
@@ -18,7 +23,6 @@ interface DatasetItem {
     id: string;
     input: string;
     expectedOutput: string;
-    criteria: string | null;
 }
 interface GoldenDataset {
     id: string;
@@ -35,6 +39,7 @@ interface EvalResult {
 }
 interface EvalRun {
     id: string;
+    projectId: string;
     status: string;
     avgScore: number | null;
     createdAt: string;
@@ -59,10 +64,13 @@ export default function EvalsPage() {
         'Kafka is a distributed event streaming platform.'
     );
     const [running, setRunning] = useState(false);
+    const [error, setError] = useState('');
+    const [loading, setLoading] = useState(true);
 
     // A dataset and a prompt can only be evaluated within their own project
     const projectDatasets = datasets.filter((d) => d.projectId === selectedProjectId);
     const projectPrompts = prompts.filter((p) => p.projectId === selectedProjectId);
+    const projectRuns = evalRuns.filter((r) => r.projectId === selectedProjectId);
     const datasetId = projectDatasets.some((d) => d.id === selectedDatasetId)
         ? selectedDatasetId
         : (projectDatasets[0]?.id ?? '');
@@ -79,17 +87,12 @@ export default function EvalsPage() {
         ]);
 
         const pList: Project[] = pRes.projects || [];
-        const prList: PromptVersion[] = prRes.prompts || [];
-        const dList: GoldenDataset[] = dRes.datasets || [];
-
         setProjects(pList);
-        setPrompts(prList);
-        setDatasets(dList);
+        setPrompts(prRes.prompts || []);
+        setDatasets(dRes.datasets || []);
         setEvalRuns(eRes.evalRuns || []);
-
-        if (pList.length > 0 && !selectedProjectId) setSelectedProjectId(pList[0].id);
-        if (dList.length > 0 && !selectedDatasetId) setSelectedDatasetId(dList[0].id);
-        if (prList.length > 0 && !selectedPromptId) setSelectedPromptId(prList[0].id);
+        setSelectedProjectId((current) => current || (pList[0]?.id ?? ''));
+        setLoading(false);
     }
 
     useEffect(() => {
@@ -108,6 +111,8 @@ export default function EvalsPage() {
                 name: datasetName,
             }),
         });
+        if (!res.ok) return setError('Could not create the dataset. Try again.');
+        setError('');
         const data = await res.json();
         if (data.dataset?.id) setSelectedDatasetId(data.dataset.id);
         await loadAll();
@@ -116,7 +121,7 @@ export default function EvalsPage() {
     async function addQuestion(e: React.FormEvent) {
         e.preventDefault();
         if (!datasetId) return;
-        await apiFetch('/api/datasets', {
+        const res = await apiFetch('/api/datasets', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -126,16 +131,19 @@ export default function EvalsPage() {
                 expectedOutput,
             }),
         });
+        if (!res.ok) return setError('Could not add the question. Fill in both fields.');
+        setError('');
         setQuestionInput('');
         setExpectedOutput('');
         await loadAll();
     }
 
-    async function triggerEval() {
+    async function runEval() {
         if (!selectedProjectId || !datasetId || !promptId) return;
         setRunning(true);
+        setError('');
         try {
-            await apiFetch('/api/evals', {
+            const res = await apiFetch('/api/evals', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -144,163 +152,168 @@ export default function EvalsPage() {
                     promptVersionId: promptId,
                 }),
             });
+            if (!res.ok) setError('The eval did not finish. Try again.');
             await loadAll();
         } finally {
             setRunning(false);
         }
     }
 
-    return (
-        <div className="space-y-8">
-            <div>
-                <h1 className="text-2xl font-semibold">Golden Datasets &amp; LLM-as-Judge Evals</h1>
-                <p className="text-sm text-zinc-400">
-                    Save golden test questions and score prompt versions automatically before shipping.
-                </p>
+    const header = (
+        <PageHeader title="Evals" description="Score a prompt version against saved questions before you ship it.">
+            {projects.length > 0 && (
+                <select
+                    aria-label="Project"
+                    value={selectedProjectId}
+                    onChange={(e) => setSelectedProjectId(e.target.value)}
+                    className="field"
+                >
+                    {projects.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                </select>
+            )}
+        </PageHeader>
+    );
+
+    if (!loading && projects.length === 0) {
+        return (
+            <div className="space-y-6">
+                {header}
+                <div className="panel px-6 py-10 text-sm text-muted">
+                    Evals belong to a project. <Link href="/keys" className="text-link">Create a project</Link> first.
+                </div>
             </div>
+        );
+    }
 
-            {/* 1. Create Golden Dataset & Add Questions */}
-            <div className="grid gap-6 md:grid-cols-2">
-                <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5">
-                    <h2 className="text-lg font-medium">1. Golden Datasets</h2>
-                    <form onSubmit={createDataset} className="mt-3 flex gap-2">
-                        <select
-                            value={selectedProjectId}
-                            onChange={(e) => setSelectedProjectId(e.target.value)}
-                            className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm"
-                        >
-                            {projects.map((p) => (
-                                <option key={p.id} value={p.id}>{p.name}</option>
-                            ))}
-                        </select>
-                        <input
-                            value={datasetName}
-                            onChange={(e) => setDatasetName(e.target.value)}
-                            placeholder="Dataset name..."
-                            className="flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-                        />
-                        <button className="rounded bg-sky-500 px-3 py-1.5 text-sm font-medium text-zinc-950">
-                            Create
-                        </button>
-                    </form>
+    return (
+        <div className="space-y-6">
+            {header}
+            {error && <p role="alert" className="text-sm text-bad">{error}</p>}
 
-                    <div className="mt-4 space-y-2">
+            <div className="grid gap-5 lg:grid-cols-2">
+                <section className="panel">
+                    <h2 className="panel-head">Datasets</h2>
+                    <div className="space-y-3 p-4">
+                        <form onSubmit={createDataset} className="flex gap-2">
+                            <input
+                                aria-label="Dataset name"
+                                value={datasetName}
+                                onChange={(e) => setDatasetName(e.target.value)}
+                                placeholder="Dataset name"
+                                className="field min-w-0 flex-1"
+                            />
+                            <button className="btn-secondary">Create</button>
+                        </form>
+                        {projectDatasets.length === 0 && (
+                            <p className="text-sm text-muted">Create a dataset to hold your test questions.</p>
+                        )}
                         {projectDatasets.map((d) => (
-                            <div
+                            <button
                                 key={d.id}
                                 onClick={() => setSelectedDatasetId(d.id)}
-                                className={`cursor-pointer rounded border p-3 text-sm ${datasetId === d.id
-                                        ? 'border-sky-500 bg-sky-500/10'
-                                        : 'border-zinc-800 bg-zinc-950'
+                                aria-pressed={datasetId === d.id}
+                                className={`flex w-full justify-between gap-3 rounded-md border p-3 text-left text-sm ${datasetId === d.id ? 'border-brand bg-brand-soft' : 'border-line hover:bg-soft'
                                     }`}
                             >
-                                <div className="flex justify-between font-medium">
-                                    <span>{d.name}</span>
-                                    <span className="text-xs text-zinc-400">{d.items.length} questions</span>
-                                </div>
-                            </div>
+                                <span className="font-medium">{d.name}</span>
+                                <span className="text-xs text-muted">{d.items.length} questions</span>
+                            </button>
                         ))}
                     </div>
                 </section>
 
-                <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5">
-                    <h2 className="text-lg font-medium">2. Add Test Question</h2>
-                    <form onSubmit={addQuestion} className="mt-3 space-y-3">
+                <section className="panel">
+                    <h2 className="panel-head">Add a test question</h2>
+                    <form onSubmit={addQuestion} className="space-y-3 p-4">
                         <input
+                            aria-label="Question"
                             value={questionInput}
                             onChange={(e) => setQuestionInput(e.target.value)}
-                            placeholder="Question / Input..."
-                            className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
+                            placeholder="Question"
+                            className="field w-full"
                         />
                         <textarea
+                            aria-label="Expected answer"
                             rows={2}
                             value={expectedOutput}
                             onChange={(e) => setExpectedOutput(e.target.value)}
-                            placeholder="Expected ideal answer..."
-                            className="w-full rounded border border-zinc-700 bg-zinc-950 p-2 text-sm"
+                            placeholder="Expected answer"
+                            className="field w-full"
                         />
-                        <button className="rounded bg-sky-500 px-4 py-1.5 text-sm font-medium text-zinc-950">
-                            Add to Selected Dataset
-                        </button>
+                        <button className="btn-secondary" disabled={!datasetId}>Add to selected dataset</button>
                     </form>
                 </section>
             </div>
 
-            {/* 2. Run Evaluation */}
-            <section className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5">
-                <h2 className="text-lg font-medium">3. Run LLM-as-Judge Evaluation</h2>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <select
-                        value={datasetId}
-                        onChange={(e) => setSelectedDatasetId(e.target.value)}
-                        className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-                    >
-                        {projectDatasets.map((d) => (
-                            <option key={d.id} value={d.id}>Dataset: {d.name}</option>
-                        ))}
-                    </select>
-
-                    <select
-                        value={promptId}
-                        onChange={(e) => setSelectedPromptId(e.target.value)}
-                        className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
-                    >
-                        {projectPrompts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                                Prompt: {p.name} v{p.version} ({p.model})
-                            </option>
-                        ))}
-                    </select>
-
-                    <button
-                        onClick={triggerEval}
-                        disabled={running || !datasetId || !promptId}
-                        className="rounded bg-emerald-500 px-4 py-1.5 text-sm font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                        {running ? 'Running Eval...' : 'Run Eval'}
-                    </button>
-                </div>
+            <section className="panel flex flex-wrap items-center gap-3 p-4">
+                <h2 className="mr-1 text-sm font-semibold">Run an eval</h2>
+                <select
+                    aria-label="Dataset"
+                    value={datasetId}
+                    onChange={(e) => setSelectedDatasetId(e.target.value)}
+                    className="field"
+                >
+                    {projectDatasets.length === 0 && <option value="">No dataset yet</option>}
+                    {projectDatasets.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                </select>
+                <select
+                    aria-label="Prompt version"
+                    value={promptId}
+                    onChange={(e) => setSelectedPromptId(e.target.value)}
+                    className="field max-w-full"
+                >
+                    {projectPrompts.length === 0 && <option value="">No prompt yet</option>}
+                    {projectPrompts.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name} v{p.version} ({p.model})</option>
+                    ))}
+                </select>
+                <button onClick={runEval} disabled={running || !datasetId || !promptId} className="btn-primary">
+                    {running ? 'Running...' : 'Run eval'}
+                </button>
             </section>
 
-            {/* 3. Eval Runs History */}
-            <section className="space-y-3">
-                <h2 className="text-lg font-medium">Recent Eval Runs</h2>
-                {evalRuns.map((run) => (
-                    <div key={run.id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="font-medium">
-                                {run.promptVersion.name}{' '}
-                                <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-sky-400">
-                                    v{run.promptVersion.version}
-                                </span>{' '}
-                                on <span className="text-zinc-300">{run.dataset.name}</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-sm">
-                                <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-400">
-                                    Avg Score: {run.avgScore ?? '—'}
+            {projectRuns.map((run) => (
+                <article key={run.id} className="panel">
+                    <div className="panel-head">
+                        <span>
+                            {run.promptVersion.name} v{run.promptVersion.version}, {run.dataset.name}
+                        </span>
+                        <span className="flex items-center gap-3">
+                            <span className="text-xs font-normal text-muted">{new Date(run.createdAt).toLocaleString()}</span>
+                            {run.avgScore === null ? (
+                                <span className={run.status === 'failed' ? 'tag-bad' : 'tag-neutral'}>
+                                    {run.status === 'failed' ? 'Failed' : 'Running'}
                                 </span>
-                                <span className="text-xs text-zinc-400">
-                                    {new Date(run.createdAt).toLocaleString()}
+                            ) : (
+                                <span className={run.avgScore >= PASS_SCORE ? 'tag-good' : 'tag-bad'}>
+                                    Average {run.avgScore.toFixed(2)}
                                 </span>
-                            </div>
-                        </div>
-
-                        <div className="mt-3 space-y-2">
-                            {run.results.map((r) => (
-                                <div key={r.id} className="rounded border border-zinc-800 bg-zinc-950 p-3 text-xs">
-                                    <div className="flex justify-between font-medium text-zinc-200">
-                                        <span>Q: {r.item.input}</span>
-                                        <span className="text-sky-400">Score: {r.score}</span>
-                                    </div>
-                                    <p className="mt-1 text-zinc-400">Output: {r.output}</p>
-                                    <p className="mt-1 text-emerald-400/90">Judge: {r.reasoning}</p>
-                                </div>
-                            ))}
-                        </div>
+                            )}
+                        </span>
                     </div>
-                ))}
-            </section>
+                    <ul className="divide-y divide-line">
+                        {run.results.map((r) => (
+                            <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-3 text-sm">
+                                <div className="min-w-0">
+                                    <p>
+                                        {r.item.input}
+                                        <span className={`ml-2 ${r.score >= PASS_SCORE ? 'tag-good' : 'tag-bad'}`}>
+                                            {r.score >= PASS_SCORE ? 'Pass' : 'Fail'}
+                                        </span>
+                                    </p>
+                                    <p className="mt-1 break-words text-xs text-muted">Answer: {r.output}</p>
+                                    <p className="mt-1 break-words text-xs text-muted">Judge: {r.reasoning}</p>
+                                </div>
+                                <span className="self-center font-mono text-sm">{r.score.toFixed(2)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </article>
+            ))}
         </div>
     );
 }
-

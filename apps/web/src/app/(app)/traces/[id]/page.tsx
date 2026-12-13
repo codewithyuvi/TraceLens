@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api-fetch';
-import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { apiFetch } from '@/lib/api-fetch';
+import { parseUtc, prettyText } from '@/lib/format';
 
 interface TraceDetail {
-  trace_id: string;
   name: string;
   input: string;
   output: string;
@@ -18,6 +18,7 @@ interface TraceDetail {
 
 interface Observation {
   span_id: string;
+  parent_span_id: string | null;
   type: string;
   name: string;
   model: string | null;
@@ -26,14 +27,54 @@ interface Observation {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  status: string;
   latency_ms: number;
   start_time: string;
+}
+
+// Puts each step under its parent, keeping start order between siblings
+function orderSteps(observations: Observation[]) {
+  const ids = new Set(observations.map((o) => o.span_id));
+  const children = new Map<string, Observation[]>();
+  for (const o of observations) {
+    const parent = o.parent_span_id && ids.has(o.parent_span_id) ? o.parent_span_id : '';
+    children.set(parent, [...(children.get(parent) ?? []), o]);
+  }
+
+  const ordered: { obs: Observation; depth: number }[] = [];
+  const seen = new Set<string>();
+  const visit = (parent: string, depth: number) => {
+    for (const obs of children.get(parent) ?? []) {
+      if (seen.has(obs.span_id)) continue;
+      seen.add(obs.span_id);
+      ordered.push({ obs, depth });
+      visit(obs.span_id, depth + 1);
+    }
+  };
+  visit('', 0);
+  // Steps that name each other as parent have no root, so list them flat
+  for (const obs of observations) {
+    if (!seen.has(obs.span_id)) ordered.push({ obs, depth: 0 });
+  }
+  return ordered;
+}
+
+function Block({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs text-muted">{label}</p>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-white p-3 font-mono text-xs leading-relaxed">
+        {value ? prettyText(value) : <span className="text-muted">Nothing recorded</span>}
+      </pre>
+    </div>
+  );
 }
 
 export default function TraceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [trace, setTrace] = useState<TraceDetail | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
+  const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -46,83 +87,119 @@ export default function TraceDetailPage() {
       .finally(() => setLoading(false));
   }, [id]);
 
-  if (loading) return <p className="text-zinc-400">Loading trace timeline...</p>;
-  if (!trace) return <p className="text-red-400">Trace not found.</p>;
+  if (loading) return <p className="text-muted">Loading trace...</p>;
+  if (!trace) {
+    return (
+      <div className="space-y-3">
+        <p className="text-bad">Trace not found.</p>
+        <Link href="/traces" className="text-link text-sm">Back to traces</Link>
+      </div>
+    );
+  }
 
-  const traceStartMs = new Date(trace.timestamp + 'Z').getTime();
-  const totalDuration = Math.max(trace.latency_ms, 1);
+  const traceStart = parseUtc(trace.timestamp).getTime();
+  const offsetOf = (obs: Observation) => Math.max(0, parseUtc(obs.start_time).getTime() - traceStart);
+  const total = Math.max(1, trace.latency_ms, ...observations.map((o) => offsetOf(o) + o.latency_ms));
+  const steps = orderSteps(observations);
+  // Open on the first failed step, since that is usually what someone came to read
+  const selected =
+    observations.find((o) => o.span_id === selectedId) ??
+    steps.find((s) => s.obs.status !== 'ok')?.obs ??
+    steps[0]?.obs;
+
+  const columns = 'grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-3 px-4 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4.5rem]';
 
   return (
-    <div className="space-y-6">
-      <Link href="/" className="text-sm text-sky-400 hover:underline">
-        &larr; Back to Traces
-      </Link>
+    <div className="space-y-5">
+      <div className="text-sm text-muted">
+        <Link href="/traces" className="text-link">Traces</Link> / {trace.name}
+      </div>
 
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">{trace.name}</h1>
-          <div className="flex gap-4 text-sm text-zinc-400">
-            <span>Tokens: <strong className="text-zinc-200">{trace.total_tokens}</strong></span>
-            <span>Latency: <strong className="text-zinc-200">{trace.latency_ms} ms</strong></span>
-          </div>
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div>
-            <p className="text-xs uppercase text-zinc-400">Input</p>
-            <pre className="mt-1 overflow-x-auto rounded bg-zinc-950 p-3 text-xs text-zinc-200">
-              {trace.input}
-            </pre>
-          </div>
-          <div>
-            <p className="text-xs uppercase text-zinc-400">Output</p>
-            <pre className="mt-1 overflow-x-auto rounded bg-zinc-950 p-3 text-xs text-zinc-200">
-              {trace.output}
-            </pre>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-bold tracking-tight">{trace.name}</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap text-sm text-muted">
+          <span className={trace.status === 'ok' ? 'tag-good' : 'tag-bad'}>
+            {trace.status === 'ok' ? 'OK' : 'Error'}
+          </span>
+          <span>{trace.latency_ms} ms</span>
+          <span>{trace.total_tokens} tokens</span>
+          <span>{parseUtc(trace.timestamp).toLocaleString()}</span>
         </div>
       </div>
 
-      <div className="space-y-3">
-        <h2 className="text-lg font-medium">Step-by-Step Timeline ({observations.length} steps)</h2>
-        {observations.map((obs) => {
-          const offsetMs = Math.max(0, new Date(obs.start_time + 'Z').getTime() - traceStartMs);
-          const leftPct = Math.min(90, (offsetMs / totalDuration) * 100);
-          const widthPct = Math.max(4, Math.min(100 - leftPct, (obs.latency_ms / totalDuration) * 100));
+      <div className="panel grid gap-4 p-4 md:grid-cols-2">
+        <Block label="Input" value={trace.input} />
+        <Block label="Output" value={trace.output} />
+      </div>
 
-          return (
-            <div key={obs.span_id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-sky-500/20 px-2 py-0.5 text-xs font-medium text-sky-300">
-                    {obs.type}
-                  </span>
-                  <span className="font-medium">{obs.name}</span>
-                  {obs.model && <span className="text-xs text-zinc-400">({obs.model})</span>}
-                </div>
-                <span className="text-xs text-zinc-400">
-                  {obs.latency_ms} ms &middot; {obs.total_tokens} tokens
-                </span>
-              </div>
-
-              <div className="mt-2 h-2 w-full rounded bg-zinc-800">
-                <div
-                  className="h-2 rounded bg-sky-500"
-                  style={{ marginLeft: `${leftPct}%`, width: `${widthPct}%` }}
-                />
-              </div>
-
-              <div className="mt-3 grid gap-3 md:grid-cols-2">
-                <pre className="overflow-x-auto rounded bg-zinc-950 p-2 text-xs text-zinc-300">
-                  In: {obs.input}
-                </pre>
-                <pre className="overflow-x-auto rounded bg-zinc-950 p-2 text-xs text-zinc-300">
-                  Out: {obs.output}
-                </pre>
-              </div>
+      {!selected ? (
+        <div className="panel px-4 py-8 text-center text-sm text-muted">
+          This trace has no recorded steps.
+        </div>
+      ) : (
+        <div className="panel grid lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <div className="border-b border-line lg:border-b-0 lg:border-r">
+            <div className={`${columns} border-b border-line py-2 font-mono text-[11px] text-muted`}>
+              <span>Step</span>
+              <span className="flex justify-between">
+                <span>0</span>
+                <span className="hidden sm:inline">{Math.round(total / 2)}</span>
+                <span>{total} ms</span>
+              </span>
+              <span />
             </div>
-          );
-        })}
-      </div>
+            {steps.map(({ obs, depth }) => {
+              const left = Math.min(99, (offsetOf(obs) / total) * 100);
+              const width = Math.max(1, Math.min(100 - left, (obs.latency_ms / total) * 100));
+              const failed = obs.status !== 'ok';
+
+              return (
+                <button
+                  key={obs.span_id}
+                  onClick={() => setSelectedId(obs.span_id)}
+                  aria-pressed={obs.span_id === selected.span_id}
+                  className={`${columns} w-full border-b border-line py-2.5 text-left last:border-b-0 ${obs.span_id === selected.span_id ? 'bg-gold-soft' : 'hover:bg-soft'
+                    }`}
+                >
+                  <span className="min-w-0" style={{ paddingLeft: Math.min(depth, 6) * 12 }}>
+                    <span className={`block truncate text-sm ${failed ? 'text-bad' : ''}`}>{obs.name}</span>
+                    <span className="block truncate text-xs text-muted">{obs.model || obs.type}</span>
+                  </span>
+                  <span className="block h-3 bg-soft">
+                    <span
+                      className={`block h-3 rounded-sm ${failed ? 'bg-bad' : 'bg-brand-bar'}`}
+                      style={{ marginLeft: `${left}%`, width: `${width}%` }}
+                    />
+                  </span>
+                  <span className="text-right font-mono text-xs text-muted">{obs.latency_ms} ms</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="min-w-0 space-y-3 p-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="break-all font-semibold">{selected.name}</h2>
+                <span className="tag-neutral">{selected.type}</span>
+                {selected.status !== 'ok' && <span className="tag-bad">Error</span>}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {[
+                  selected.model,
+                  `${selected.latency_ms} ms`,
+                  selected.total_tokens > 0 &&
+                  `${selected.total_tokens} tokens (${selected.prompt_tokens} in, ${selected.completion_tokens} out)`,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            </div>
+            <Block label="Input" value={selected.input} />
+            <Block label="Output" value={selected.output} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

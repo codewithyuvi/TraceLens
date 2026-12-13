@@ -4,7 +4,7 @@ export const clickhouse = createClient({
     url: process.env.CLICKHOUSE_URL || 'http://localhost:8124',
     database: process.env.CLICKHOUSE_DATABASE || 'llm_obs',
     username: process.env.CLICKHOUSE_USER || 'default',
-    password: process.env.CLICKHOUSE_PASSWORD || 'clickhouse',
+    password: process.env.CLICKHOUSE_PASSWORD,
 });
 
 export interface TraceRow {

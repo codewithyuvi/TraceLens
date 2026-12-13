@@ -63,7 +63,7 @@ function Block({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <p className="mb-1 text-xs text-muted">{label}</p>
-      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-white p-3 font-mono text-xs leading-relaxed">
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-surface p-3 font-mono text-xs leading-relaxed">
         {value ? prettyText(value) : <span className="text-muted">Nothing recorded</span>}
       </pre>
     </div>

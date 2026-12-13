@@ -3,6 +3,11 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
+  --page: #fff;
+  --surface: #fff;
+  --inverse: #131c26;
+  --blue-solid: #1c3d8c;
   --ink: #131c26;
   --muted: #56636f;
   --line: #e2e6ea;
@@ -18,8 +23,34 @@
   --green-soft: #e5f3ec;
 }
 
+/* Set by the theme button. Light stays the default. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #11151b;
+  --surface: #171c24;
+  --inverse: #252e3b;
+  --blue-solid: #2f55b4;
+  --ink: #e6e9ee;
+  --muted: #9aa5b1;
+  --line: #2b333f;
+  --soft: #1e242d;
+  --blue: #93b0f5;
+  --blue-soft: #222f4d;
+  --bar: #6486da;
+  --gold-soft: #3b3218;
+  --red: #f2958d;
+  --red-soft: #3d201f;
+  --green: #7fd0a4;
+  --green-soft: #16342a;
+}
+
+:root[data-theme='dark'] .light-only,
+:root:not([data-theme='dark']) .dark-only {
+  display: none;
+}
+
 body {
-  background-color: #fff;
+  background-color: var(--page);
   color: var(--ink);
 }
 
@@ -28,16 +59,16 @@ body {
     @apply inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply btn border-brand bg-brand text-white hover:brightness-110;
+    @apply btn border-brand-solid bg-brand-solid text-white hover:brightness-110;
   }
   .btn-secondary {
-    @apply btn border-line bg-white text-ink hover:bg-soft;
+    @apply btn border-line bg-surface text-ink hover:bg-soft;
   }
   .field {
-    @apply rounded-md border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-brand focus:outline focus:outline-2 focus:outline-brand-soft;
+    @apply rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-brand focus:outline focus:outline-2 focus:outline-brand-soft;
   }
   .panel {
-    @apply overflow-hidden rounded-lg border border-line bg-white;
+    @apply overflow-hidden rounded-lg border border-line bg-surface;
   }
   .panel-head {
     @apply flex flex-wrap items-center justify-between gap-2 border-b border-line bg-soft px-4 py-3 text-sm font-semibold;

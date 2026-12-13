@@ -6,11 +6,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        surface: 'var(--surface)',
         ink: 'var(--ink)',
         muted: 'var(--muted)',
         line: 'var(--line)',
         soft: 'var(--soft)',
-        brand: { DEFAULT: 'var(--blue)', soft: 'var(--blue-soft)', bar: 'var(--bar)' },
+        brand: { DEFAULT: 'var(--blue)', soft: 'var(--blue-soft)', solid: 'var(--blue-solid)', bar: 'var(--bar)' },
         gold: { DEFAULT: 'var(--gold)', soft: 'var(--gold-soft)' },
         bad: { DEFAULT: 'var(--red)', soft: 'var(--red-soft)' },
         good: { DEFAULT: 'var(--green)', soft: 'var(--green-soft)' },

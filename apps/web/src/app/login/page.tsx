@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { LoginForm } from './login-form';
 
 export default async function LoginPage({
@@ -11,7 +12,10 @@ export default async function LoginPage({
     const { mode } = await searchParams;
 
     return (
-        <div className="flex min-h-screen flex-col items-center gap-6 bg-soft px-5 py-16">
+        <div className="relative flex min-h-screen flex-col items-center gap-6 bg-soft px-5 py-16">
+            <div className="absolute right-4 top-4">
+                <ThemeToggle />
+            </div>
             <Link href="/">
                 <Logo />
             </Link>

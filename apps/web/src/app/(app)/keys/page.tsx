@@ -84,7 +84,7 @@ export default function KeysPage() {
       {newKey && (
         <div className="rounded-lg border border-gold bg-gold-soft p-4 text-sm">
           <p className="font-semibold">Copy this key now. It will not be shown again.</p>
-          <p className="mt-2 break-all rounded-md bg-white p-3 font-mono text-xs">{newKey}</p>
+          <p className="mt-2 break-all rounded-md bg-surface p-3 font-mono text-xs">{newKey}</p>
           <div className="mt-3 flex gap-2">
             <button onClick={() => navigator.clipboard.writeText(newKey)} className="btn-primary">Copy</button>
             <button onClick={() => setNewKey('')} className="btn-secondary">Done</button>

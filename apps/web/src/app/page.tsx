@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { getCurrentUser } from '@/lib/auth';
 import s from './landing.module.css';
 
@@ -26,8 +27,11 @@ export default async function LandingPage() {
                         <a href="#data">Your data</a>
                     </div>
                     <div className={s.acts}>
+                        <ThemeToggle />
                         {!user && signupOpen && <Link href="/login">Log in</Link>}
-                        <Link className={s.btn} href={main.href}>{main.label}</Link>
+                        <Link className={!user && signupOpen ? `${s.btn} ${s.extra}` : s.btn} href={main.href}>
+                            {main.label}
+                        </Link>
                     </div>
                 </nav>
             </div>

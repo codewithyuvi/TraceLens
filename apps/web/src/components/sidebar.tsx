@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Logo } from './logo';
+import { ThemeToggle } from './theme-toggle';
 
 const LINKS = [
     { href: '/traces', label: 'Traces' },
@@ -35,7 +36,7 @@ export function Sidebar({ email }: { email: string }) {
                             aria-current={active ? 'page' : undefined}
                             className={`rounded-md px-3 py-2 text-sm ${active
                                 ? 'bg-brand-soft font-semibold text-brand'
-                                : 'text-muted hover:bg-white hover:text-ink'
+                                : 'text-muted hover:bg-surface hover:text-ink'
                                 }`}
                         >
                             {link.label}
@@ -46,7 +47,10 @@ export function Sidebar({ email }: { email: string }) {
 
             <div className="flex items-center justify-between gap-3 px-2 text-sm md:mt-auto md:flex-col md:items-start md:gap-1">
                 <span className="max-w-full truncate text-muted" title={email}>{email}</span>
-                <button onClick={logout} className="text-link">Log out</button>
+                <div className="flex items-center gap-3">
+                    <button onClick={logout} className="text-link">Log out</button>
+                    <ThemeToggle />
+                </div>
             </div>
         </aside>
     );

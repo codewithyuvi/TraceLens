@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api-fetch';
 
 interface Project {
     id: string;
@@ -59,12 +60,22 @@ export default function EvalsPage() {
     );
     const [running, setRunning] = useState(false);
 
+    // A dataset and a prompt can only be evaluated within their own project
+    const projectDatasets = datasets.filter((d) => d.projectId === selectedProjectId);
+    const projectPrompts = prompts.filter((p) => p.projectId === selectedProjectId);
+    const datasetId = projectDatasets.some((d) => d.id === selectedDatasetId)
+        ? selectedDatasetId
+        : (projectDatasets[0]?.id ?? '');
+    const promptId = projectPrompts.some((p) => p.id === selectedPromptId)
+        ? selectedPromptId
+        : (projectPrompts[0]?.id ?? '');
+
     async function loadAll() {
         const [pRes, prRes, dRes, eRes] = await Promise.all([
-            fetch('/api/projects').then((r) => r.json()),
-            fetch('/api/prompts').then((r) => r.json()),
-            fetch('/api/datasets').then((r) => r.json()),
-            fetch('/api/evals').then((r) => r.json()),
+            apiFetch('/api/projects').then((r) => r.json()),
+            apiFetch('/api/prompts').then((r) => r.json()),
+            apiFetch('/api/datasets').then((r) => r.json()),
+            apiFetch('/api/evals').then((r) => r.json()),
         ]);
 
         const pList: Project[] = pRes.projects || [];
@@ -88,7 +99,7 @@ export default function EvalsPage() {
     async function createDataset(e: React.FormEvent) {
         e.preventDefault();
         if (!selectedProjectId || !datasetName.trim()) return;
-        const res = await fetch('/api/datasets', {
+        const res = await apiFetch('/api/datasets', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -104,13 +115,13 @@ export default function EvalsPage() {
 
     async function addQuestion(e: React.FormEvent) {
         e.preventDefault();
-        if (!selectedDatasetId) return;
-        await fetch('/api/datasets', {
+        if (!datasetId) return;
+        await apiFetch('/api/datasets', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 action: 'add-item',
-                datasetId: selectedDatasetId,
+                datasetId,
                 input: questionInput,
                 expectedOutput,
             }),
@@ -121,16 +132,16 @@ export default function EvalsPage() {
     }
 
     async function triggerEval() {
-        if (!selectedProjectId || !selectedDatasetId || !selectedPromptId) return;
+        if (!selectedProjectId || !datasetId || !promptId) return;
         setRunning(true);
         try {
-            await fetch('/api/evals', {
+            await apiFetch('/api/evals', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     projectId: selectedProjectId,
-                    datasetId: selectedDatasetId,
-                    promptVersionId: selectedPromptId,
+                    datasetId,
+                    promptVersionId: promptId,
                 }),
             });
             await loadAll();
@@ -174,11 +185,11 @@ export default function EvalsPage() {
                     </form>
 
                     <div className="mt-4 space-y-2">
-                        {datasets.map((d) => (
+                        {projectDatasets.map((d) => (
                             <div
                                 key={d.id}
                                 onClick={() => setSelectedDatasetId(d.id)}
-                                className={`cursor-pointer rounded border p-3 text-sm ${selectedDatasetId === d.id
+                                className={`cursor-pointer rounded border p-3 text-sm ${datasetId === d.id
                                         ? 'border-sky-500 bg-sky-500/10'
                                         : 'border-zinc-800 bg-zinc-950'
                                     }`}
@@ -220,21 +231,21 @@ export default function EvalsPage() {
                 <h2 className="text-lg font-medium">3. Run LLM-as-Judge Evaluation</h2>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                     <select
-                        value={selectedDatasetId}
+                        value={datasetId}
                         onChange={(e) => setSelectedDatasetId(e.target.value)}
                         className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
                     >
-                        {datasets.map((d) => (
+                        {projectDatasets.map((d) => (
                             <option key={d.id} value={d.id}>Dataset: {d.name}</option>
                         ))}
                     </select>
 
                     <select
-                        value={selectedPromptId}
+                        value={promptId}
                         onChange={(e) => setSelectedPromptId(e.target.value)}
                         className="rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm"
                     >
-                        {prompts.map((p) => (
+                        {projectPrompts.map((p) => (
                             <option key={p.id} value={p.id}>
                                 Prompt: {p.name} v{p.version} ({p.model})
                             </option>
@@ -243,7 +254,7 @@ export default function EvalsPage() {
 
                     <button
                         onClick={triggerEval}
-                        disabled={running}
+                        disabled={running || !datasetId || !promptId}
                         className="rounded bg-emerald-500 px-4 py-1.5 text-sm font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
                     >
                         {running ? 'Running Eval...' : 'Run Eval'}

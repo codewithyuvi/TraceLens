@@ -1,9 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@llm-obs/db';
 import { runEvaluation } from '@/lib/evaluator';
+import { getCurrentUser, getOwnedProjectIds, notFound, unauthorized } from '@/lib/auth';
+
+// The dashboard uses a session; the CI script sends a project API key instead
+async function allowedProjectIds(req: NextRequest): Promise<string[] | null> {
+    const apiKey = req.headers.get('x-api-key');
+    if (apiKey) {
+        const record = await prisma.apiKey.findUnique({ where: { key: apiKey } });
+        return record ? [record.projectId] : null;
+    }
+    const user = await getCurrentUser();
+    return user ? getOwnedProjectIds(user.id) : null;
+}
 
 export async function GET() {
+    const user = await getCurrentUser();
+    if (!user) return unauthorized();
+
     const evalRuns = await prisma.evalRun.findMany({
+        where: { project: { userId: user.id } },
         include: {
             promptVersion: true,
             dataset: true,
@@ -17,6 +33,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
     try {
+        const allowed = await allowedProjectIds(req);
+        if (!allowed) return unauthorized();
+
         const { projectId, datasetId, promptVersionId, commitSha } =
             (await req.json()) as {
                 projectId?: string;
@@ -31,6 +50,15 @@ export async function POST(req: NextRequest) {
                 { status: 400 }
             );
         }
+
+        // Dataset and prompt must both belong to the project being evaluated
+        if (!allowed.includes(projectId)) return notFound('Project');
+        const [dataset, prompt] = await Promise.all([
+            prisma.goldenDataset.findFirst({ where: { id: datasetId, projectId } }),
+            prisma.promptVersion.findFirst({ where: { id: promptVersionId, projectId } }),
+        ]);
+        if (!dataset) return notFound('Dataset');
+        if (!prompt) return notFound('Prompt version');
 
         const evalRun = await runEvaluation({
             projectId,

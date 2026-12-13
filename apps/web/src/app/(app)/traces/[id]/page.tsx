@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api-fetch';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 
@@ -36,7 +37,7 @@ export default function TraceDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/traces/${id}`)
+    apiFetch(`/api/traces/${id}`)
       .then((r) => r.json())
       .then((data) => {
         setTrace(data.trace || null);

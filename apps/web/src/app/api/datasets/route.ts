@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@llm-obs/db';
+import { getCurrentUser, notFound, unauthorized } from '@/lib/auth';
 
 export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) return unauthorized();
+
   const datasets = await prisma.goldenDataset.findMany({
+    where: { project: { userId: user.id } },
     include: { items: true },
     orderBy: { createdAt: 'desc' },
   });
@@ -10,6 +15,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return unauthorized();
+
   const body = (await req.json()) as {
     action?: 'create-dataset' | 'add-item';
     projectId?: string;
@@ -28,6 +36,11 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const owned = await prisma.goldenDataset.findFirst({
+      where: { id: body.datasetId, project: { userId: user.id } },
+    });
+    if (!owned) return notFound('Dataset');
+
     const item = await prisma.goldenDatasetItem.create({
       data: {
         datasetId: body.datasetId,
@@ -45,6 +58,11 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  const project = await prisma.project.findFirst({
+    where: { id: body.projectId, userId: user.id },
+  });
+  if (!project) return notFound('Project');
 
   const dataset = await prisma.goldenDataset.create({
     data: {

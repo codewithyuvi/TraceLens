@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api-fetch';
 import Link from 'next/link';
 
 interface TraceItem {
@@ -24,7 +25,7 @@ export default function TracesPage() {
     setLoading(true);
     try {
       const url = query ? `/api/traces?q=${encodeURIComponent(query)}` : '/api/traces';
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       const data = await res.json();
       setTraces(data.traces || []);
     } finally {

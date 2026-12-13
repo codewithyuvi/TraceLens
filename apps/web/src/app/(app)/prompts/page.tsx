@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api-fetch';
 
 interface ApiKey {
   id: string;
@@ -31,13 +32,13 @@ export default function PromptsPage() {
   const [template, setTemplate] = useState('You are a helpful assistant. Answer based on context.');
 
   async function loadData() {
-    const pRes = await fetch('/api/projects').then((r) => r.json());
+    const pRes = await apiFetch('/api/projects').then((r) => r.json());
     const list: Project[] = pRes.projects || [];
     setProjects(list);
     if (list.length > 0 && !selectedProjectId) {
       setSelectedProjectId(list[0].id);
     }
-    const prRes = await fetch('/api/prompts').then((r) => r.json());
+    const prRes = await apiFetch('/api/prompts').then((r) => r.json());
     setPrompts(prRes.prompts || []);
   }
 
@@ -48,7 +49,7 @@ export default function PromptsPage() {
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
     if (!projectName.trim()) return;
-    await fetch('/api/projects', {
+    await apiFetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: projectName }),
@@ -60,7 +61,7 @@ export default function PromptsPage() {
   async function createPrompt(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedProjectId) return;
-    await fetch('/api/prompts', {
+    await apiFetch('/api/prompts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ projectId: selectedProjectId, name: promptName, model, template }),

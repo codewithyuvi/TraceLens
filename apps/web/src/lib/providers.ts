@@ -11,10 +11,10 @@ export const PROVIDERS = {
     gemini: {
         name: 'Gemini',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-        judgeModel: 'gemini-3.8-flash',
+        judgeModel: 'gemini-3.5-flash-lite',
         models: /^(gemini|gemma)/i,
         getKeyUrl: 'https://aistudio.google.com/apikey',
-        note: 'Has a free tier that works with gemini-3.8-flash. Google can use what you send on the free tier to improve its products.',
+        note: 'Has a free tier. gemini-3.5-flash-lite is the fastest model to try. Google can use what you send on the free tier to improve its products.',
     },
 } as const;
 

@@ -123,8 +123,8 @@ export default function PromptsPage() {
                 <datalist id="models">
                   <option value="gpt-4o-mini" />
                   <option value="gpt-4o" />
+                  <option value="gemini-3.5-flash-lite" />
                   <option value="gemini-3.8-flash" />
-                  <option value="gemini-3.6-flash" />
                 </datalist>
               </label>
             </div>

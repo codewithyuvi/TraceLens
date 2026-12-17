@@ -14,7 +14,6 @@ interface ChatBody {
     model: string;
     messages: { role: 'system' | 'user'; content: string }[];
     response_format?: object;
-    reasoning_effort?: string;
 }
 
 const TRIES = 3;
@@ -98,9 +97,8 @@ Criteria: ${item.criteria || 'Accuracy and completeness'}
 Respond ONLY with valid JSON: {"score": <number between 0 and 1>, "reasoning": "<short explanation>"}`,
             },
         ],
-        // Scoring is simple, so Gemini should not think for long. It does not document the
-        // JSON option, but follows the instruction above.
-        ...(provider === 'openai' ? { response_format: { type: 'json_object' } } : { reasoning_effort: 'low' }),
+        // Gemini does not document this option; it follows the instruction above
+        ...(provider === 'openai' ? { response_format: { type: 'json_object' } } : {}),
     });
 
     try {
@@ -182,7 +180,12 @@ export async function runEvaluation(opts: {
                 results: { include: { item: true } },
             },
         });
-    } catch (err) {
+    } catch (cause) {
+        // P2003: the question a result belongs to no longer exists
+        const err =
+            (cause as { code?: string }).code === 'P2003'
+                ? new EvalError('A question was deleted while this eval was running. Run it again.')
+                : cause;
         // updateMany does not fail if the run was deleted in the meantime
         await prisma.evalRun.updateMany({
             where: { id: evalRun.id },

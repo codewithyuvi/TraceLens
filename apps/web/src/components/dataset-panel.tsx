@@ -8,6 +8,7 @@ interface Question {
     id: string;
     input: string;
     expectedOutput: string;
+    criteria: string | null;
 }
 
 // The questions of one dataset, with everything that can be changed about it
@@ -46,8 +47,8 @@ export function DatasetPanel({
     async function saveQuestion(e: React.FormEvent) {
         e.preventDefault();
         if (!editing) return;
-        const { id, input, expectedOutput } = editing;
-        if (await send('PATCH', `items/${id}`, { input, expectedOutput })) setEditing(null);
+        const { id, input, expectedOutput, criteria } = editing;
+        if (await send('PATCH', `items/${id}`, { input, expectedOutput, criteria: criteria ?? '' })) setEditing(null);
     }
 
     return (
@@ -80,6 +81,13 @@ export function DatasetPanel({
                                     onChange={(e) => setEditing({ ...editing, expectedOutput: e.target.value })}
                                     className="field w-full"
                                 />
+                                <input
+                                    aria-label="Scoring rule"
+                                    value={editing.criteria ?? ''}
+                                    onChange={(e) => setEditing({ ...editing, criteria: e.target.value })}
+                                    placeholder="Scoring rule (optional)"
+                                    className="field w-full"
+                                />
                                 <p className="text-xs text-muted">Past evals will show the new text but keep their old scores.</p>
                                 <div className="flex gap-2">
                                     <button className="btn-primary">Save</button>
@@ -91,6 +99,9 @@ export function DatasetPanel({
                                 <div className="min-w-0 flex-1 basis-64">
                                     <p className="break-words">{item.input}</p>
                                     <p className="mt-1 break-words text-xs text-muted">Expected: {item.expectedOutput}</p>
+                                    {item.criteria && (
+                                        <p className="mt-1 break-words text-xs text-muted">Rule: {item.criteria}</p>
+                                    )}
                                 </div>
                                 <span className="flex gap-4">
                                     <button onClick={() => setEditing(item)} className="text-link">Edit</button>

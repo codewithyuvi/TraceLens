@@ -88,12 +88,11 @@ async function judgeAnswer(
         messages: [
             {
                 role: 'user',
-                content: `You are an impartial LLM-as-a-judge.
+                content: `You are an impartial LLM-as-a-judge. Score how accurate and complete the actual answer is, compared with the expected answer.
 Question: ${item.input}
 Expected Answer: ${item.expectedOutput}
 Actual Answer: ${actualOutput}
-Criteria: ${item.criteria || 'Accuracy and completeness'}
-
+${item.criteria ? `Rule for the actual answer: ${item.criteria}\nAn answer that breaks this rule scores 0.5 or less, even if it is accurate. Say in the reasoning whether it follows the rule.\n` : ''}
 Respond ONLY with valid JSON: {"score": <number between 0 and 1>, "reasoning": "<short explanation>"}`,
             },
         ],

@@ -25,6 +25,7 @@ interface DatasetItem {
     id: string;
     input: string;
     expectedOutput: string;
+    criteria: string | null;
 }
 interface GoldenDataset {
     id: string;
@@ -66,6 +67,7 @@ export default function EvalsPage() {
     const [expectedOutput, setExpectedOutput] = useState(
         'Kafka is a distributed event streaming platform.'
     );
+    const [criteria, setCriteria] = useState('');
     const [running, setRunning] = useState(false);
     const [error, setError] = useState('');
     const [hasKey, setHasKey] = useState(true);
@@ -149,12 +151,14 @@ export default function EvalsPage() {
                 datasetId,
                 input: questionInput,
                 expectedOutput,
+                criteria,
             }),
         });
-        if (!res.ok) return setError('Could not add the question. Fill in both fields.');
+        if (!res.ok) return setError('Could not add the question. Fill in the question and the expected answer.');
         setError('');
         setQuestionInput('');
         setExpectedOutput('');
+        setCriteria('');
         await loadAll();
     }
 
@@ -263,6 +267,13 @@ export default function EvalsPage() {
                             value={expectedOutput}
                             onChange={(e) => setExpectedOutput(e.target.value)}
                             placeholder="Expected answer"
+                            className="field w-full"
+                        />
+                        <input
+                            aria-label="Scoring rule"
+                            value={criteria}
+                            onChange={(e) => setCriteria(e.target.value)}
+                            placeholder="Scoring rule (optional), such as: Must be under two sentences"
                             className="field w-full"
                         />
                         <button className="btn-secondary" disabled={!datasetId}>Add to selected dataset</button>

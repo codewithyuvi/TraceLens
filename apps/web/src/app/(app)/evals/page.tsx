@@ -105,6 +105,19 @@ export default function EvalsPage() {
         loadAll();
     }, []);
 
+    // Show progress while an eval runs, also after a page reload
+    const inProgress =
+        running ||
+        evalRuns.some((r) => r.status === 'running' && Date.now() - Date.parse(r.createdAt) < 15 * 60_000);
+    useEffect(() => {
+        if (!inProgress) return;
+        const timer = setInterval(async () => {
+            const res = await apiFetch('/api/evals').catch(() => null);
+            if (res?.ok) setEvalRuns((await res.json()).evalRuns);
+        }, 2000);
+        return () => clearInterval(timer);
+    }, [inProgress]);
+
     async function createDataset(e: React.FormEvent) {
         e.preventDefault();
         if (!selectedProjectId || !datasetName.trim()) return;
@@ -302,7 +315,9 @@ export default function EvalsPage() {
                             <span className="text-xs font-normal text-muted">{new Date(run.createdAt).toLocaleString()}</span>
                             {run.avgScore === null ? (
                                 <span className={run.status === 'failed' ? 'tag-bad' : 'tag-neutral'}>
-                                    {run.status === 'failed' ? 'Failed' : 'Running'}
+                                    {run.status === 'failed'
+                                        ? 'Failed'
+                                        : `Running, ${run.results.length} of ${datasets.find((d) => d.id === run.dataset.id)?.items.length ?? '?'} done`}
                                 </span>
                             ) : (
                                 <span className={run.avgScore >= PASS_SCORE ? 'tag-good' : 'tag-bad'}>
@@ -311,7 +326,11 @@ export default function EvalsPage() {
                             )}
                         </span>
                     </div>
-                    {run.error && <p className="break-words px-4 py-3 text-sm text-bad">{run.error}</p>}
+                    {run.error && (
+                        <p className={`break-words px-4 py-3 text-sm ${run.status === 'failed' ? 'text-bad' : 'text-muted'}`}>
+                            {run.error}
+                        </p>
+                    )}
                     <ul className="divide-y divide-line">
                         {run.results.map((r) => (
                             <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-3 text-sm">

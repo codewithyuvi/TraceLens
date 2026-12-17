@@ -123,7 +123,7 @@ model EvalRun {
   promptVersion   PromptVersion @relation(fields: [promptVersionId], references: [id], onDelete: Cascade)
   status          String        @default("pending") // pending | running | completed | failed
   avgScore        Float?
-  error           String? // Why a failed run failed
+  error           String? // Why a run failed, or what a running one is waiting for
   commitSha       String?
   createdAt       DateTime      @default(now())
   completedAt     DateTime?

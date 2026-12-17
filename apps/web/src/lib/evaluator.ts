@@ -10,55 +10,81 @@ interface Judgment {
     reasoning: string;
 }
 
-// Free tiers allow few requests per minute, so wait for the next minute before giving up
-const RETRY_WAITS_MS = [20_000, 45_000];
+interface ChatBody {
+    model: string;
+    messages: { role: 'system' | 'user'; content: string }[];
+    response_format?: object;
+    reasoning_effort?: string;
+}
 
-// Send one chat request to the provider and return the text of the answer
+const TRIES = 3;
+const TIMEOUT_MS = 60_000;
+
+// Send one chat request to the provider and return the text of the answer.
+// Tries again when the provider is slow or busy, and reports that through onWait.
 async function chat(
     provider: ProviderId,
     apiKey: string,
-    body: { model: string; messages: { role: 'system' | 'user'; content: string }[]; response_format?: object }
+    body: ChatBody,
+    onWait: (note: string | null) => Promise<unknown>
 ): Promise<string> {
     const { name, baseUrl } = PROVIDERS[provider];
 
-    for (let attempt = 0; ; attempt++) {
-        let res: Response;
-        let json;
+    for (let attempt = 1; ; attempt++) {
+        let problem: string;
+        let waitMs = attempt * 2000;
         try {
-            res = await fetch(`${baseUrl}/chat/completions`, {
+            const res = await fetch(`${baseUrl}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
                 body: JSON.stringify(body),
-                signal: AbortSignal.timeout(120_000),
+                signal: AbortSignal.timeout(TIMEOUT_MS),
             });
-            json = await res.json().catch(() => null);
-        } catch {
-            throw new EvalError(`Could not reach ${name}. Try again.`);
-        }
-        if (res.ok) return json?.choices?.[0]?.message?.content ?? '';
+            const text = await res.text();
+            let json;
+            try {
+                json = JSON.parse(text);
+            } catch {
+                json = null;
+            }
+            if (res.ok && json) {
+                if (attempt > 1) await onWait(null);
+                return json.choices?.[0]?.message?.content ?? '';
+            }
 
-        // Gemini puts the error in a list
-        const error = (Array.isArray(json) ? json[0] : json)?.error;
-        const message = String(error?.message ?? `error ${res.status}`).slice(0, 300);
-        if (res.status === 401 || /api key not valid|valid api key/i.test(message)) {
-            throw new EvalError(`${name} did not accept your API key. Check it in Settings.`);
+            // Gemini puts the error in a list
+            const error = (Array.isArray(json) ? json[0] : json)?.error;
+            const message = String(error?.message ?? `error ${res.status}`).slice(0, 300);
+            if (res.status === 401 || /api key not valid|valid api key/i.test(message)) {
+                throw new EvalError(`${name} did not accept your API key. Check it in Settings.`);
+            }
+            problem = `${name} returned an error for ${body.model}: ${message}`;
+            const limited = res.status === 429 && error?.code !== 'insufficient_quota';
+            if (!limited && res.status < 500) throw new EvalError(problem);
+            // Free tiers allow few requests per minute, so wait for the next minute
+            if (limited) waitMs = attempt === 1 ? 20_000 : 45_000;
+        } catch (err) {
+            if (err instanceof EvalError) throw err;
+            problem =
+                err instanceof Error && err.name === 'TimeoutError'
+                    ? `${name} did not answer within ${TIMEOUT_MS / 1000} seconds.`
+                    : `Could not reach ${name}.`;
         }
-        const busy = res.status === 503 || (res.status === 429 && error?.code !== 'insufficient_quota');
-        if (!busy || attempt >= RETRY_WAITS_MS.length) {
-            throw new EvalError(`${name} returned an error for ${body.model}: ${message}`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_WAITS_MS[attempt]));
+
+        if (attempt === TRIES) throw new EvalError(`${problem} Stopped after ${TRIES} tries.`);
+        await onWait(`${problem} Trying again in ${waitMs / 1000} seconds (try ${attempt + 1} of ${TRIES}).`);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
 }
 
 // Ask a second model to score the answer against the expected one
 async function judgeAnswer(
     provider: ProviderId,
-    apiKey: string,
+    ask: (body: ChatBody) => Promise<string>,
     item: { input: string; expectedOutput: string; criteria: string | null },
     actualOutput: string
 ): Promise<Judgment> {
-    const reply = await chat(provider, apiKey, {
+    const reply = await ask({
         model: PROVIDERS[provider].judgeModel,
         messages: [
             {
@@ -72,8 +98,9 @@ Criteria: ${item.criteria || 'Accuracy and completeness'}
 Respond ONLY with valid JSON: {"score": <number between 0 and 1>, "reasoning": "<short explanation>"}`,
             },
         ],
-        // Gemini does not document this option; it follows the instruction above
-        ...(provider === 'openai' ? { response_format: { type: 'json_object' } } : {}),
+        // Scoring is simple, so Gemini should not think for long. It does not document the
+        // JSON option, but follows the instruction above.
+        ...(provider === 'openai' ? { response_format: { type: 'json_object' } } : { reasoning_effort: 'low' }),
     });
 
     try {
@@ -115,12 +142,18 @@ export async function runEvaluation(opts: {
 
     const evalRun = await prisma.evalRun.create({ data: { ...opts, status: 'running' } });
 
+    // While a run waits, "error" says what for
+    const ask = (body: ChatBody) =>
+        chat(provider, apiKey, body, (error) =>
+            prisma.evalRun.updateMany({ where: { id: evalRun.id }, data: { error } })
+        );
+
     try {
         let totalScore = 0;
 
         for (const item of items) {
             const start = Date.now();
-            const output = await chat(provider, apiKey, {
+            const output = await ask({
                 model,
                 messages: [
                     { role: 'system', content: prompt.template },
@@ -128,7 +161,7 @@ export async function runEvaluation(opts: {
                 ],
             });
             const latencyMs = Date.now() - start;
-            const judgment = await judgeAnswer(provider, apiKey, item, output);
+            const judgment = await judgeAnswer(provider, ask, item, output);
             totalScore += judgment.score;
 
             await prisma.evalResult.create({

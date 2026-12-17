@@ -65,6 +65,25 @@ export default function PromptsPage() {
     await loadData();
   }
 
+  async function deletePrompt(prompt: PromptVersion) {
+    const versions = prompts.filter((p) => p.projectId === prompt.projectId && p.name === prompt.name);
+    if (prompt.isActive && versions.length > 1) {
+      return setError('This version is live. Make another version live first.');
+    }
+    const warning = prompt.isActive
+      ? `Delete "${prompt.name}"? Apps that ask for it will get an error.`
+      : `Delete version ${prompt.version} of "${prompt.name}"?`;
+    if (!window.confirm(`${warning} Its eval results are deleted too. This cannot be undone.`)) return;
+    const res = await apiFetch(`/api/prompts/${prompt.id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      return setError(
+        res.status === 409 ? 'This version is live. Make another version live first.' : 'Could not delete. Try again.'
+      );
+    }
+    setError('');
+    await loadData();
+  }
+
   const shown = prompts.filter((p) => p.projectId === selectedProjectId);
 
   return (
@@ -127,6 +146,7 @@ export default function PromptsPage() {
                   {!pr.isActive && (
                     <button onClick={() => makeLive(pr.id)} className="text-link">Make live</button>
                   )}
+                  <button onClick={() => deletePrompt(pr)} className="font-medium text-bad hover:underline">Delete</button>
                 </span>
               </div>
               <pre className="whitespace-pre-wrap break-words px-4 py-3 font-mono text-xs leading-relaxed">{pr.template}</pre>

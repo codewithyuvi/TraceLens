@@ -8,7 +8,7 @@ export async function GET() {
 
   const datasets = await prisma.goldenDataset.findMany({
     where: { project: { userId: user.id } },
-    include: { items: true },
+    include: { items: { orderBy: { createdAt: 'asc' } } },
     orderBy: { createdAt: 'desc' },
   });
   return NextResponse.json({ datasets });

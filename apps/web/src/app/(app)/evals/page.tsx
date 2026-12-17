@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { DatasetPanel } from '@/components/dataset-panel';
 import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
 
@@ -74,6 +75,7 @@ export default function EvalsPage() {
     const datasetId = projectDatasets.some((d) => d.id === selectedDatasetId)
         ? selectedDatasetId
         : (projectDatasets[0]?.id ?? '');
+    const dataset = projectDatasets.find((d) => d.id === datasetId);
     const promptId = projectPrompts.some((p) => p.id === selectedPromptId)
         ? selectedPromptId
         : (projectPrompts[0]?.id ?? '');
@@ -218,7 +220,7 @@ export default function EvalsPage() {
                                     }`}
                             >
                                 <span className="font-medium">{d.name}</span>
-                                <span className="text-xs text-muted">{d.items.length} questions</span>
+                                <span className="text-xs text-muted">{d.items.length} {d.items.length === 1 ? 'question' : 'questions'}</span>
                             </button>
                         ))}
                     </div>
@@ -246,6 +248,8 @@ export default function EvalsPage() {
                     </form>
                 </section>
             </div>
+
+            {dataset && <DatasetPanel key={dataset.id} dataset={dataset} onChanged={loadAll} onError={setError} />}
 
             <section className="panel flex flex-wrap items-center gap-3 p-4">
                 <h2 className="mr-1 text-sm font-semibold">Run an eval</h2>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { EditableName } from '@/components/editable-name';
 import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
 
@@ -20,6 +21,9 @@ export default function KeysPage() {
   const [projectName, setProjectName] = useState('');
   const [newKey, setNewKey] = useState('');
   const [error, setError] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+  const [typedName, setTypedName] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   async function loadProjects() {
@@ -47,6 +51,30 @@ export default function KeysPage() {
     await loadProjects();
   }
 
+  async function renameProject(id: string, name: string) {
+    const res = await apiFetch(`/api/projects/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    setError(res.ok ? '' : 'Could not rename the project. Try again.');
+    if (res.ok) await loadProjects();
+    return res.ok;
+  }
+
+  async function deleteProject(e: React.FormEvent) {
+    e.preventDefault();
+    setDeleting(true);
+    const res = await apiFetch(`/api/projects/${deletingId}`, { method: 'DELETE' });
+    setDeleting(false);
+    setError(res.ok ? '' : 'Could not delete the project. Its API keys may have stopped working. Try again.');
+    if (res.ok) {
+      setDeletingId('');
+      setNewKey('');
+    }
+    await loadProjects();
+  }
+
   async function createKey(projectId: string) {
     const res = await apiFetch(`/api/projects/${projectId}/keys`, { method: 'POST' });
     if (!res.ok) return setError('Could not create the key. Try again.');
@@ -66,7 +94,7 @@ export default function KeysPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="API keys" description="Each project has its own traces and keys.">
+      <PageHeader title="Projects and API keys" description="Each project has its own traces and keys.">
         <form onSubmit={createProject} className="flex gap-2">
           <input
             aria-label="New project name"
@@ -101,9 +129,43 @@ export default function KeysPage() {
       {projects.map((p) => (
         <section key={p.id} className="panel">
           <div className="panel-head">
-            <h2>{p.name}</h2>
-            <button onClick={() => createKey(p.id)} className="text-link">New key</button>
+            <EditableName name={p.name} onSave={(name) => renameProject(p.id, name)} />
+            <span className="flex gap-4">
+              <button onClick={() => createKey(p.id)} className="text-link">New key</button>
+              <button
+                onClick={() => {
+                  setDeletingId(p.id);
+                  setTypedName('');
+                }}
+                className="font-medium text-bad hover:underline"
+              >
+                Delete project
+              </button>
+            </span>
           </div>
+          {deletingId === p.id && (
+            <form onSubmit={deleteProject} className="space-y-3 border-b border-line bg-bad-soft p-4 text-sm">
+              <p>
+                This deletes the project with its API keys, traces, prompts, datasets and eval results.
+                It cannot be undone.
+              </p>
+              <label className="block font-medium">
+                Type <span className="break-all font-mono">{p.name}</span> to confirm
+                <input
+                  autoFocus
+                  value={typedName}
+                  onChange={(e) => setTypedName(e.target.value)}
+                  className="field mt-1 block w-72 max-w-full font-normal"
+                />
+              </label>
+              <div className="flex gap-2">
+                <button disabled={deleting || typedName.trim() !== p.name} className="btn border-bad bg-surface text-bad">
+                  {deleting ? 'Deleting...' : 'Delete project'}
+                </button>
+                <button type="button" onClick={() => setDeletingId('')} className="btn-secondary">Cancel</button>
+              </div>
+            </form>
+          )}
           {p.apiKeys.length === 0 && (
             <p className="px-4 py-3 text-sm text-muted">This project has no active key.</p>
           )}

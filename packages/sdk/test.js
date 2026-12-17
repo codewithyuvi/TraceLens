@@ -24,7 +24,7 @@ async function main() {
 
   const gen = trace.generation({
     name: 'gpt-answer',
-    model: 'gpt-4o-mini',
+    model: 'claude-opus-5.5 ',
     input: 'Summarize',
   });
   gen.end({

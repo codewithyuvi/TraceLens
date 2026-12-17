@@ -150,6 +150,15 @@ export async function getOverview(projectIds: string[], days: number, tz: string
     };
 }
 
+export async function deleteProjectTraces(projectId: string) {
+    for (const table of ['traces', 'observations']) {
+        await clickhouse.command({
+            query: `DELETE FROM ${table} WHERE project_id = {project:String}`,
+            query_params: { project: projectId },
+        });
+    }
+}
+
 // Fetch a single trace and all its observations (spans/generations)
 export async function getTraceById(projectIds: string[], traceId: string) {
     if (projectIds.length === 0) return { trace: null, observations: [] };

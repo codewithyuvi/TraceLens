@@ -4,10 +4,14 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api-fetch';
-import { parseUtc, prettyText } from '@/lib/format';
+import { parseUtc, prettyText, tracesUrl } from '@/lib/format';
 
 interface TraceDetail {
   name: string;
+  user_id: string | null;
+  session_id: string | null;
+  metadata: string;
+  tags: string[];
   input: string;
   output: string;
   status: string;
@@ -24,6 +28,7 @@ interface Observation {
   model: string | null;
   input: string;
   output: string;
+  metadata: string;
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
@@ -69,6 +74,8 @@ function Block({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+const hasMetadata = (value: string) => value !== '' && value !== '{}';
 
 export default function TraceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -127,9 +134,41 @@ export default function TraceDetailPage() {
         </div>
       </div>
 
+      {(trace.user_id || trace.session_id || trace.tags.length > 0) && (
+        <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-sm">
+          {trace.user_id && (
+            <div className="flex gap-2">
+              <dt className="text-muted">User</dt>
+              <dd><Link href={tracesUrl('user', trace.user_id)} className="text-link break-all">{trace.user_id}</Link></dd>
+            </div>
+          )}
+          {trace.session_id && (
+            <div className="flex gap-2">
+              <dt className="text-muted">Session</dt>
+              <dd><Link href={tracesUrl('session', trace.session_id)} className="text-link break-all">{trace.session_id}</Link></dd>
+            </div>
+          )}
+          {trace.tags.length > 0 && (
+            <div className="flex gap-2">
+              <dt className="text-muted">Tags</dt>
+              <dd className="flex flex-wrap gap-1">
+                {trace.tags.map((tag, i) => (
+                  <Link key={i} href={tracesUrl('tag', tag)} className="tag-neutral break-all hover:underline">{tag}</Link>
+                ))}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+
       <div className="panel grid gap-4 p-4 md:grid-cols-2">
         <Block label="Input" value={trace.input} />
         <Block label="Output" value={trace.output} />
+        {hasMetadata(trace.metadata) && (
+          <div className="md:col-span-2">
+            <Block label="Metadata" value={trace.metadata} />
+          </div>
+        )}
       </div>
 
       {!selected ? (
@@ -197,6 +236,7 @@ export default function TraceDetailPage() {
             </div>
             <Block label="Input" value={selected.input} />
             <Block label="Output" value={selected.output} />
+            {hasMetadata(selected.metadata) && <Block label="Metadata" value={selected.metadata} />}
           </div>
         </div>
       )}

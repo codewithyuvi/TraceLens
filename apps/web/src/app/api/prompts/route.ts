@@ -50,6 +50,8 @@ export async function POST(req: NextRequest) {
             version: (latest?.version ?? 0) + 1,
             template: template.trim(),
             model: model?.trim() || 'gpt-4o-mini',
+            // Later versions go live only when the user says so
+            isActive: !latest,
         },
     });
 

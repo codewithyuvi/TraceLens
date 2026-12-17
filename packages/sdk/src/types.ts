@@ -43,6 +43,14 @@ export interface ObservationPayload {
   latencyMs: number;
 }
 
+// The live version of a prompt saved in the dashboard
+export interface Prompt {
+  name: string;
+  version: number;
+  template: string;
+  model: string;
+}
+
 // 4. Queue me rakhne ke liye wrapper
 export type QueuedEvent =
   | { kind: 'trace'; data: TracePayload }

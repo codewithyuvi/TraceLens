@@ -4,7 +4,11 @@ import type {
     TracePayload,
     ObservationPayload,
     QueuedEvent,
+    Prompt,
 } from './types';
+
+const PROMPT_CACHE_MS = 60_000;
+const PROMPT_TIMEOUT_MS = 5_000;
 
 export class ObservabilityClient {
     private apiKey: string;
@@ -12,6 +16,7 @@ export class ObservabilityClient {
     private batchSize: number;
     private queue: QueuedEvent[] = [];
     private timer: NodeJS.Timeout;
+    private prompts = new Map<string, { prompt: Prompt; freshUntil: number }>();
 
     constructor(config: SDKConfig) {
         this.apiKey = config.apiKey;
@@ -141,6 +146,32 @@ export class ObservabilityClient {
                 this.enqueue({ kind: 'trace', data: payload });
             },
         };
+    }
+
+    // Get the live version of a prompt saved in the dashboard.
+    // Kept for a minute, so a newly chosen live version can take that long to arrive.
+    async getPrompt(name: string): Promise<Prompt> {
+        const cached = this.prompts.get(name);
+        if (cached && Date.now() < cached.freshUntil) return cached.prompt;
+
+        try {
+            const res = await fetch(`${this.endpoint}/v1/prompts/${encodeURIComponent(name)}`, {
+                headers: { 'x-api-key': this.apiKey },
+                signal: AbortSignal.timeout(PROMPT_TIMEOUT_MS),
+            });
+            const body = (await res.json().catch(() => null)) as { prompt?: Prompt; error?: string } | null;
+            if (!res.ok || !body?.prompt) throw new Error(body?.error ?? `HTTP ${res.status}`);
+
+            this.prompts.set(name, { prompt: body.prompt, freshUntil: Date.now() + PROMPT_CACHE_MS });
+            return body.prompt;
+        } catch (err) {
+            if (!cached) throw new Error(`[llm-obs-sdk] Could not get prompt "${name}"`, { cause: err });
+
+            // Keep the host AI app working with the last known version, and ask again in a minute
+            console.error(`[llm-obs-sdk] Could not refresh prompt "${name}", using v${cached.prompt.version}:`, err);
+            cached.freshUntil = Date.now() + PROMPT_CACHE_MS;
+            return cached.prompt;
+        }
     }
 
     // Flush all queued events to the Ingest API

@@ -4,4 +4,5 @@ export type {
     TracePayload,
     ObservationPayload,
     QueuedEvent,
+    Prompt,
 } from './types';

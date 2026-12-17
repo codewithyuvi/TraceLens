@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
 import { createRateLimiter, limitFromEnv } from './rate-limit';
@@ -48,11 +48,8 @@ async function resolveProjectId(apiKey: string): Promise<string | null> {
     return record.projectId;
 }
 
-app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'ingest-api' });
-});
-
-app.post('/v1/traces', async (req, res) => {
+// Finds the project of the API key and counts the request against its limit
+async function requireProject(req: Request, res: Response, next: NextFunction) {
     const apiKey = req.header('x-api-key');
     if (!apiKey) {
         res.status(401).json({ error: 'Missing x-api-key header' });
@@ -78,6 +75,35 @@ app.post('/v1/traces', async (req, res) => {
         return;
     }
 
+    res.locals.projectId = projectId;
+    next();
+}
+
+app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', service: 'ingest-api' });
+});
+
+// The live version of a prompt
+app.get('/v1/prompts/:name', requireProject, async (req, res) => {
+    const name = String(req.params.name);
+    try {
+        const prompt = await prisma.promptVersion.findFirst({
+            where: { projectId: res.locals.projectId, name, isActive: true },
+            select: { name: true, version: true, template: true, model: true },
+        });
+        if (!prompt) {
+            res.status(404).json({ error: `No live version of prompt "${name}"` });
+            return;
+        }
+        res.json({ prompt });
+    } catch (err) {
+        console.error('[ingest-api] Failed to load prompt:', err);
+        res.status(503).json({ error: 'Could not load the prompt' });
+    }
+});
+
+app.post('/v1/traces', requireProject, async (req, res) => {
+    const projectId: string = res.locals.projectId;
     const { events } = req.body as {
         events?: Array<{ kind: string; data: Record<string, unknown> }>;
     };

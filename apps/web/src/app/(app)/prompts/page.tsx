@@ -16,6 +16,7 @@ interface PromptVersion {
   version: number;
   model: string;
   template: string;
+  isActive: boolean;
 }
 
 export default function PromptsPage() {
@@ -57,11 +58,18 @@ export default function PromptsPage() {
     await loadData();
   }
 
+  async function makeLive(id: string) {
+    const res = await apiFetch(`/api/prompts/${id}/activate`, { method: 'POST' });
+    if (!res.ok) return setError('Could not change the live version. Try again.');
+    setError('');
+    await loadData();
+  }
+
   const shown = prompts.filter((p) => p.projectId === selectedProjectId);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Prompts" description="Saving a prompt with the same name adds a new version.">
+      <PageHeader title="Prompts" description="Saving a prompt with the same name adds a new version. Your app gets the live one.">
         {projects.length > 0 && (
           <select
             aria-label="Project"
@@ -82,6 +90,8 @@ export default function PromptsPage() {
         </div>
       ) : (
         <>
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+
           <form onSubmit={createPrompt} className="panel space-y-3 p-4">
             <div className="grid gap-3 md:grid-cols-2">
               <label className="text-sm font-medium">
@@ -102,7 +112,6 @@ export default function PromptsPage() {
                 className="field mt-1 w-full font-mono text-xs"
               />
             </label>
-            {error && <p role="alert" className="text-sm text-bad">{error}</p>}
             <button className="btn-primary">Save new version</button>
           </form>
 
@@ -111,8 +120,14 @@ export default function PromptsPage() {
               <div className="panel-head">
                 <span>
                   {pr.name} <span className="tag-neutral ml-1">v{pr.version}</span>
+                  {pr.isActive && <span className="tag-good ml-1">Live</span>}
                 </span>
-                <span className="font-mono text-xs font-normal text-muted">{pr.model}</span>
+                <span className="flex items-center gap-4">
+                  <span className="font-mono text-xs font-normal text-muted">{pr.model}</span>
+                  {!pr.isActive && (
+                    <button onClick={() => makeLive(pr.id)} className="text-link">Make live</button>
+                  )}
+                </span>
               </div>
               <pre className="whitespace-pre-wrap break-words px-4 py-3 font-mono text-xs leading-relaxed">{pr.template}</pre>
             </article>

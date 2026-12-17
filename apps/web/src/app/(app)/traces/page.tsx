@@ -68,7 +68,7 @@ function Traces() {
               e.preventDefault();
               setFilter('q', String(new FormData(e.currentTarget).get('q')).trim());
             }}
-            className="flex gap-2"
+            className="flex max-w-full gap-2"
           >
             <input
               type="search"
@@ -76,7 +76,7 @@ function Traces() {
               aria-label="Search traces"
               defaultValue={params.get('q') ?? ''}
               placeholder="Search name, user, input or output"
-              className="field w-72 max-w-full"
+              className="field w-72 min-w-0"
             />
             <button type="submit" className="btn-secondary">Search</button>
           </form>

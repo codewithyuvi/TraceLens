@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ComparePanel } from '@/components/compare-panel';
 import { DatasetPanel } from '@/components/dataset-panel';
 import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
@@ -304,6 +305,17 @@ export default function EvalsPage() {
                     </p>
                 )}
             </section>
+
+            {dataset && (
+                <ComparePanel
+                    key={`compare ${dataset.id}`}
+                    datasetId={dataset.id}
+                    refreshKey={JSON.stringify([
+                        projectRuns.filter((r) => r.status === 'completed').map((r) => r.id),
+                        dataset.items,
+                    ])}
+                />
+            )}
 
             {projectRuns.map((run) => (
                 <article key={run.id} className="panel">

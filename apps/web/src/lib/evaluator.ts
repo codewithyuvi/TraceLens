@@ -40,7 +40,7 @@ async function chat(
         // Gemini puts the error in a list
         const error = (Array.isArray(json) ? json[0] : json)?.error;
         const message = String(error?.message ?? `error ${res.status}`).slice(0, 300);
-        if (res.status === 401 || /api key not valid/i.test(message)) {
+        if (res.status === 401 || /api key not valid|valid api key/i.test(message)) {
             throw new EvalError(`${name} did not accept your API key. Check it in Settings.`);
         }
         const busy = res.status === 503 || (res.status === 429 && error?.code !== 'insufficient_quota');

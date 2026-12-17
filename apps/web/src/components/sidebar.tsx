@@ -11,6 +11,7 @@ const LINKS = [
     { href: '/evals', label: 'Evals' },
     { href: '/prompts', label: 'Prompts' },
     { href: '/keys', label: 'API keys' },
+    { href: '/settings', label: 'Settings' },
 ];
 
 export function Sidebar({ email }: { email: string }) {

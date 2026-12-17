@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hashApiKey, prisma } from '@llm-obs/db';
-import { runEvaluation } from '@/lib/evaluator';
+import { EvalError, runEvaluation } from '@/lib/evaluator';
 import { getCurrentUser, getOwnedProjectIds, notFound, unauthorized } from '@/lib/auth';
 
 // The dashboard uses a session; the CI script sends a project API key instead
@@ -69,6 +69,9 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({ evalRun }, { status: 201 });
     } catch (err) {
+        if (err instanceof EvalError) {
+            return NextResponse.json({ error: err.message }, { status: 400 });
+        }
         console.error('[api/evals] Error:', err);
         return NextResponse.json({ error: 'Evaluation failed' }, { status: 500 });
     }

@@ -43,6 +43,7 @@ interface EvalRun {
     projectId: string;
     status: string;
     avgScore: number | null;
+    error: string | null;
     createdAt: string;
     promptVersion: PromptVersion;
     dataset: GoldenDataset;
@@ -66,6 +67,7 @@ export default function EvalsPage() {
     );
     const [running, setRunning] = useState(false);
     const [error, setError] = useState('');
+    const [hasKey, setHasKey] = useState(true);
     const [loading, setLoading] = useState(true);
 
     // A dataset and a prompt can only be evaluated within their own project
@@ -81,11 +83,12 @@ export default function EvalsPage() {
         : (projectPrompts[0]?.id ?? '');
 
     async function loadAll() {
-        const [pRes, prRes, dRes, eRes] = await Promise.all([
+        const [pRes, prRes, dRes, eRes, kRes] = await Promise.all([
             apiFetch('/api/projects').then((r) => r.json()),
             apiFetch('/api/prompts').then((r) => r.json()),
             apiFetch('/api/datasets').then((r) => r.json()),
             apiFetch('/api/evals').then((r) => r.json()),
+            apiFetch('/api/provider-keys').then((r) => r.json()),
         ]);
 
         const pList: Project[] = pRes.projects || [];
@@ -93,6 +96,7 @@ export default function EvalsPage() {
         setPrompts(prRes.prompts || []);
         setDatasets(dRes.datasets || []);
         setEvalRuns(eRes.evalRuns || []);
+        setHasKey(kRes.keys?.length > 0);
         setSelectedProjectId((current) => current || (pList[0]?.id ?? ''));
         setLoading(false);
     }
@@ -154,7 +158,10 @@ export default function EvalsPage() {
                     promptVersionId: promptId,
                 }),
             });
-            if (!res.ok) setError('The eval did not finish. Try again.');
+            if (!res.ok) {
+                const data = await res.json().catch(() => null);
+                setError(data?.error ?? 'The eval did not finish. Try again.');
+            }
             await loadAll();
         } finally {
             setRunning(false);
@@ -275,9 +282,14 @@ export default function EvalsPage() {
                         <option key={p.id} value={p.id}>{p.name} v{p.version} ({p.model})</option>
                     ))}
                 </select>
-                <button onClick={runEval} disabled={running || !datasetId || !promptId} className="btn-primary">
+                <button onClick={runEval} disabled={running || !hasKey || !datasetId || !promptId} className="btn-primary">
                     {running ? 'Running...' : 'Run eval'}
                 </button>
+                {!hasKey && (
+                    <p className="text-sm text-muted">
+                        <Link href="/settings" className="text-link">Add your OpenAI or Gemini key</Link> to run evals.
+                    </p>
+                )}
             </section>
 
             {projectRuns.map((run) => (
@@ -299,6 +311,7 @@ export default function EvalsPage() {
                             )}
                         </span>
                     </div>
+                    {run.error && <p className="break-words px-4 py-3 text-sm text-bad">{run.error}</p>}
                     <ul className="divide-y divide-line">
                         {run.results.map((r) => (
                             <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-3 text-sm">

@@ -119,7 +119,13 @@ export default function PromptsPage() {
               </label>
               <label className="text-sm font-medium">
                 Model
-                <input value={model} onChange={(e) => setModel(e.target.value)} className="field mt-1 w-full" />
+                <input list="models" value={model} onChange={(e) => setModel(e.target.value)} className="field mt-1 w-full" />
+                <datalist id="models">
+                  <option value="gpt-4o-mini" />
+                  <option value="gpt-4o" />
+                  <option value="gemini-3.8-flash" />
+                  <option value="gemini-3.6-flash" />
+                </datalist>
               </label>
             </div>
             <label className="block text-sm font-medium">

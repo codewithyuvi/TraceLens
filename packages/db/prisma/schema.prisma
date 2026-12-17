@@ -15,6 +15,7 @@ model User {
   sessions     Session[]
   projects     Project[]
   modelPrices  ModelPrice[]
+  providerKeys ProviderKey[]
 }
 
 model Session {
@@ -60,6 +61,19 @@ model ModelPrice {
   output Float
 
   @@unique([userId, model])
+}
+
+// A user's own OpenAI or Gemini key, used to run their evals
+model ProviderKey {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String // openai | gemini
+  encrypted String // AES-256-GCM with ENCRYPTION_KEY (apps/web/src/lib/provider-keys.ts)
+  lastFour  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, provider])
 }
 
 model PromptVersion {
@@ -109,6 +123,7 @@ model EvalRun {
   promptVersion   PromptVersion @relation(fields: [promptVersionId], references: [id], onDelete: Cascade)
   status          String        @default("pending") // pending | running | completed | failed
   avgScore        Float?
+  error           String? // Why a failed run failed
   commitSha       String?
   createdAt       DateTime      @default(now())
   completedAt     DateTime?

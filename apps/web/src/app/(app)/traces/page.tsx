@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
-import { parseUtc, tracesUrl } from '@/lib/format';
+import { formatCost, parseUtc, tracesUrl } from '@/lib/format';
 
 interface TraceItem {
   trace_id: string;
@@ -15,6 +15,7 @@ interface TraceItem {
   tags: string[];
   status: string;
   total_tokens: number;
+  spend: { cost: number; unpriced: boolean } | null;
   latency_ms: number;
   timestamp: string;
 }
@@ -195,7 +196,7 @@ function TraceList({ query }: { query: string }) {
   return (
     <>
       <div className="panel overflow-x-auto">
-        <table className="w-full min-w-[760px] text-left text-sm">
+        <table className="w-full min-w-[820px] text-left text-sm">
           <thead className="border-b border-line bg-soft text-muted">
             <tr>
               <th className="px-4 py-2.5 font-medium">Name</th>
@@ -203,6 +204,7 @@ function TraceList({ query }: { query: string }) {
               <th className="px-4 py-2.5 font-medium">User</th>
               <th className="px-4 py-2.5 font-medium">Status</th>
               <th className="px-4 py-2.5 text-right font-medium">Tokens</th>
+              <th className="px-4 py-2.5 text-right font-medium">Cost</th>
               <th className="px-4 py-2.5 text-right font-medium">Latency</th>
               <th className="px-4 py-2.5 font-medium">Time</th>
             </tr>
@@ -234,6 +236,7 @@ function TraceList({ query }: { query: string }) {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right font-mono text-xs">{t.total_tokens}</td>
+                <td className="px-4 py-3 text-right font-mono text-xs">{formatCost(t.spend)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs">{t.latency_ms} ms</td>
                 <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
                   {parseUtc(t.timestamp).toLocaleString()}

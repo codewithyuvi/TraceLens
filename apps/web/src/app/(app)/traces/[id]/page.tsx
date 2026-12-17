@@ -4,9 +4,15 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api-fetch';
-import { parseUtc, prettyText, tracesUrl } from '@/lib/format';
+import { formatCost, parseUtc, prettyText, tracesUrl } from '@/lib/format';
+
+interface Spend {
+  cost: number;
+  unpriced: boolean;
+}
 
 interface TraceDetail {
+  spend: Spend | null;
   name: string;
   user_id: string | null;
   session_id: string | null;
@@ -21,6 +27,7 @@ interface TraceDetail {
 }
 
 interface Observation {
+  spend: Spend | null;
   span_id: string;
   parent_span_id: string | null;
   type: string;
@@ -130,6 +137,7 @@ export default function TraceDetailPage() {
           </span>
           <span>{trace.latency_ms} ms</span>
           <span>{trace.total_tokens} tokens</span>
+          {trace.spend && <span>Cost {formatCost(trace.spend)}</span>}
           <span>{parseUtc(trace.timestamp).toLocaleString()}</span>
         </div>
       </div>
@@ -229,6 +237,7 @@ export default function TraceDetailPage() {
                   `${selected.latency_ms} ms`,
                   selected.total_tokens > 0 &&
                   `${selected.total_tokens} tokens (${selected.prompt_tokens} in, ${selected.completion_tokens} out)`,
+                  selected.spend && `cost ${formatCost(selected.spend)}`,
                 ]
                   .filter(Boolean)
                   .join(', ')}

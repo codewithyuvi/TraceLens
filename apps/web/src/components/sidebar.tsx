@@ -6,6 +6,7 @@ import { Logo } from './logo';
 import { ThemeToggle } from './theme-toggle';
 
 const LINKS = [
+    { href: '/overview', label: 'Overview' },
     { href: '/traces', label: 'Traces' },
     { href: '/evals', label: 'Evals' },
     { href: '/prompts', label: 'Prompts' },

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTraces } from '@/lib/clickhouse';
+import { getTokenUsage, getTraces } from '@/lib/clickhouse';
 import { getCurrentUser, getOwnedProjectIds, unauthorized } from '@/lib/auth';
+import { costOf, getPrices } from '@/lib/pricing';
 
 export async function GET(req: NextRequest) {
     try {
@@ -23,7 +24,16 @@ export async function GET(req: NextRequest) {
             tag: params.get('tag') || undefined,
             before: text('before'),
         });
-        return NextResponse.json(page);
+
+        const [usage, prices] = await Promise.all([
+            getTokenUsage(owned, page.traces.map((t) => t.trace_id)),
+            getPrices(user.id),
+        ]);
+        const traces = page.traces.map((t) => ({
+            ...t,
+            spend: costOf(usage.filter((u) => u.trace_id === t.trace_id), prices),
+        }));
+        return NextResponse.json({ traces, next: page.next });
     } catch (err) {
         console.error('[api/traces] Error:', err);
         return NextResponse.json({ error: 'Failed to fetch traces' }, { status: 500 });

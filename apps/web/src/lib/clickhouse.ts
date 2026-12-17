@@ -1,4 +1,5 @@
 import { createClient } from '@clickhouse/client';
+import type { TokenUsage } from './pricing';
 
 export const clickhouse = createClient({
     url: process.env.CLICKHOUSE_URL || 'http://localhost:8124',
@@ -95,6 +96,58 @@ export async function getTraces(projectIds: string[], filters: TraceFilters = {}
     const traces = rows.slice(0, PAGE_SIZE);
     const last = traces[traces.length - 1];
     return { traces, next: rows.length > PAGE_SIZE ? `${last.timestamp}_${last.trace_id}` : null };
+}
+
+const TOKEN_SUMS = `toFloat64(sum(prompt_tokens)) AS prompt_tokens,
+    toFloat64(sum(completion_tokens)) AS completion_tokens,
+    toFloat64(sumIf(o.total_tokens, o.prompt_tokens + o.completion_tokens = 0)) AS unsplit_tokens`;
+
+// Tokens per model for each of the given traces
+export async function getTokenUsage(projectIds: string[], traceIds: string[]) {
+    if (projectIds.length === 0 || traceIds.length === 0) return [];
+    const result = await clickhouse.query({
+        query: `SELECT trace_id, model, ${TOKEN_SUMS} FROM observations AS o
+       WHERE project_id IN {projects:Array(String)} AND trace_id IN {traces:Array(String)}
+       GROUP BY trace_id, model`,
+        query_params: { projects: projectIds, traces: traceIds },
+        format: 'JSONEachRow',
+    });
+    return result.json<TokenUsage & { trace_id: string }>();
+}
+
+// Requests and tokens of the last days, today included, or of the last 24 hours when days is 1.
+// A bucket is one local day ("2026-12-17") or hour ("2026-12-17 09").
+export async function getOverview(projectIds: string[], days: number, tz: string) {
+    if (projectIds.length === 0) return { traces: [], usage: [] };
+    const hourly = days === 1;
+    const bucket = (column: string) =>
+        `formatDateTime(${column}, '${hourly ? '%Y-%m-%d %H' : '%Y-%m-%d'}', {tz:String}) AS bucket`;
+    const start = hourly
+        ? 'toStartOfHour(now({tz:String})) - toIntervalHour(23)'
+        : 'toStartOfDay(now({tz:String})) - toIntervalDay({days:UInt8} - 1)';
+    const params = { query_params: { projects: projectIds, days, tz }, format: 'JSONEachRow' as const };
+
+    const [traces, usage] = await Promise.all([
+        clickhouse.query({
+            query: `SELECT ${bucket('timestamp')}, toFloat64(count()) AS requests,
+         toFloat64(countIf(status != 'ok')) AS errors, sum(latency_ms) AS latency_ms
+       FROM traces WHERE project_id IN {projects:Array(String)} AND timestamp >= ${start}
+       GROUP BY bucket`,
+            ...params,
+        }),
+        clickhouse.query({
+            query: `SELECT ${bucket('start_time')}, model, toFloat64(count()) AS calls, ${TOKEN_SUMS}
+       FROM observations AS o
+       WHERE project_id IN {projects:Array(String)} AND start_time >= ${start} AND o.total_tokens > 0
+       GROUP BY bucket, model`,
+            ...params,
+        }),
+    ]);
+
+    return {
+        traces: await traces.json<{ bucket: string; requests: number; errors: number; latency_ms: number }>(),
+        usage: await usage.json<TokenUsage & { bucket: string; calls: number }>(),
+    };
 }
 
 // Fetch a single trace and all its observations (spans/generations)

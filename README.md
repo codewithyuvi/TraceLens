@@ -1,0 +1,202 @@
+# TraceLens
+
+TraceLens records what your AI app does, so you can see every model call, what it cost, and where it went wrong. You can also keep your prompts in it and test them against a set of questions before you ship them.
+
+It works like [Langfuse](https://langfuse.com): you add a small SDK to your app, and the traces show up in a dashboard.
+
+## What it does
+
+- **Traces:** each request your app handles, with every step inside it: model calls, tool calls and searches, shown as a tree with their inputs, outputs, tokens, time and errors.
+- **Automatic tracing:** wrap your OpenAI client once, and every chat call is recorded, streams included.
+- **Finding traces:** search, and filter by project, status, user, session, tag and time.
+- **Costs and overview:** the cost of every call and trace, with totals, average time and day-by-day charts of requests, cost and failures. You can set your own prices for any model.
+- **Prompts:** save versions of a prompt, choose the live one, and have your app fetch it without a new deploy.
+- **Evals:** run a prompt version against a dataset of questions and expected answers. An AI judge scores each answer, using your own OpenAI or Gemini key. Compare versions side by side, and add a rule for how each answer should be judged.
+- **Data retention:** choose how long each project keeps its traces.
+- **Any language:** SDKs for JavaScript and Python, and an OpenTelemetry endpoint for everything else.
+- **Accounts:** email and password login. Each account sees only its own projects, and API keys are stored as hashes and can be revoked.
+
+## How it works
+
+```
+your app + SDK ──> ingest API ──> Kafka ──> worker ──> ClickHouse ──> dashboard
+                   (port 4000)                         (traces)      (port 3002)
+                                                       Postgres
+                                                       (accounts, projects, prompts, evals)
+```
+
+1. The SDK collects events in your app and sends them in batches to the **ingest API**. If the API can't be reached, it keeps them and tries again.
+2. The ingest API checks the project's API key, removes secrets and personal data, and puts the events on **Kafka**. It answers at once, so your app never waits for the database.
+3. The **worker** reads the events from Kafka and saves them in **ClickHouse**. It also deletes traces older than each project's retention time, once an hour.
+4. The **dashboard**, a Next.js app, reads traces from ClickHouse, and accounts, projects, prompts and evals from **Postgres**.
+
+## Run it locally
+
+You need Node.js 22 or later, and Docker.
+
+1. Install the packages:
+
+   ```bash
+   npm install
+   ```
+
+2. Create your settings file, then open `.env` and fill it in:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   - Choose your own passwords. The one in `DATABASE_URL` must match `POSTGRES_PASSWORD`.
+   - Set `ENCRYPTION_KEY` to 64 random hex characters. Make one with:
+
+     ```bash
+     node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+     ```
+
+3. Start Postgres, ClickHouse and Kafka, and create the database tables:
+
+   ```bash
+   npm run infra:up
+   npm run db:generate
+   npm run db:push
+   ```
+
+4. Start the three apps, each in its own terminal:
+
+   ```bash
+   npm run dev -w apps/ingest-api
+   npm run dev -w apps/worker
+   npm run dev -w apps/web
+   ```
+
+5. Open http://localhost:3002, sign up, and create a project on the **API keys** page. Copy the key: it is shown only once.
+
+Once your account exists, you can set `ALLOW_SIGNUP="false"` in `.env` so nobody else can sign up.
+
+## Send your first trace
+
+### JavaScript
+
+The SDK is in `packages/sdk` and isn't published to npm yet. Build it once with `npm run build -w packages/sdk`. Inside this repository, import it as `@llm-obs/sdk`. From another app, install it with `npm install /path/to/packages/sdk`.
+
+Automatic tracing of OpenAI calls:
+
+```js
+import OpenAI from 'openai';
+import { init, observeOpenAI } from '@llm-obs/sdk';
+
+const tracelens = init({ apiKey: process.env.TRACELENS_API_KEY, endpoint: 'http://localhost:4000' });
+const ai = observeOpenAI(new OpenAI(), tracelens, { traceName: 'support-bot', userId: 'u1' });
+
+const answer = await ai.chat.completions.create({
+  model: 'gpt-4o-mini',
+  messages: [{ role: 'user', content: 'What is Kafka?' }],
+});
+
+await tracelens.shutdown(); // In scripts: sends what is left before exiting
+```
+
+Your own traces and steps:
+
+```js
+const trace = tracelens.trace({ name: 'rag-chat', userId: 'u1', input: 'What is Kafka?' });
+
+const search = trace.span({ name: 'vector-search', type: 'retrieval', input: 'Kafka' });
+search.end({ output: ['doc1', 'doc2'] });
+
+const gen = trace.generation({ name: 'answer', model: 'gpt-4o-mini', input: 'Summarize' });
+gen.end({ output: 'Kafka is an event log.', usage: { promptTokens: 12, completionTokens: 8 } });
+
+trace.end({ output: 'Kafka is an event log.' });
+```
+
+The live version of a saved prompt:
+
+```js
+const prompt = await tracelens.getPrompt('support-bot');
+// prompt.template, prompt.model, prompt.version
+```
+
+`packages/sdk/test.js` and `packages/sdk/test-openai.js` are small working examples.
+
+### Python
+
+The Python SDK is in `packages/sdk-python`, and needs no other packages. See [its README](packages/sdk-python/README.md).
+
+```bash
+pip install ./packages/sdk-python
+```
+
+```python
+from openai import OpenAI
+from tracelens import TraceLens, observe_openai
+
+tracelens = TraceLens(api_key="tl_...", endpoint="http://localhost:4000")
+ai = observe_openai(OpenAI(), tracelens)
+```
+
+### Any other language: OpenTelemetry
+
+Point an OpenTelemetry exporter at `http://localhost:4000/v1/otel` with your API key. Traces from OpenInference, OpenLLMetry, the Vercel AI SDK and the standard `gen_ai` attributes are understood. See [docs/opentelemetry.md](docs/opentelemetry.md).
+
+## Evals in CI
+
+`scripts/ci-eval.mjs` runs an eval and fails if the average score is below `MIN_SCORE` (0.7 by default). `.github/workflows/llm-eval.yml` runs it on pull requests. It needs a TraceLens server that GitHub can reach, and these repository secrets: `TRACELENS_URL`, `TRACELENS_API_KEY`, `PROJECT_ID`, `DATASET_ID` and `PROMPT_VERSION_ID`.
+
+## Tests
+
+```bash
+npm test -w apps/ingest-api                # ingest API
+npm test -w apps/web                       # web app, fast tests
+npm run test:integration -w apps/web       # web app, against the running app
+cd packages/sdk-python && python -m unittest discover tests
+```
+
+The integration tests need the whole app running, and make and then delete throwaway accounts. See [apps/web/tests/README.md](apps/web/tests/README.md).
+
+`.github/workflows/tests.yml` runs all of them on every pull request.
+
+## Project layout
+
+| Folder | What it is |
+|---|---|
+| `apps/ingest-api` | Receives events from the SDKs and OpenTelemetry, and puts them on Kafka |
+| `apps/worker` | Saves events from Kafka in ClickHouse, and deletes old traces |
+| `apps/web` | The dashboard and its API |
+| `packages/sdk` | The JavaScript SDK |
+| `packages/sdk-python` | The Python SDK |
+| `packages/db` | The Postgres schema (Prisma) |
+| `infra/clickhouse` | The ClickHouse tables, created the first time ClickHouse starts |
+| `scripts` | The CI eval gate and one-time upgrade scripts |
+| `docs` | Setup guides |
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `npm run infra:down` | Stops Postgres, ClickHouse and Kafka. Data is kept. |
+| `npm run db:studio` | Opens a browser view of the Postgres data |
+| `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
+| `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
+
+## Settings
+
+All settings are in `.env`. `.env.example` lists them with notes.
+
+| Setting | What it does |
+|---|---|
+| `ALLOW_SIGNUP` | `"false"` stops new accounts being made |
+| `INGEST_RATE_LIMIT` | Requests a minute the ingest API takes from one project (1200) |
+| `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
+| `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
+| `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |
+
+## Not done yet
+
+TraceLens runs well locally, but it isn't ready for production yet:
+
+- If the worker restarts at the wrong moment, a trace can be saved twice.
+- The worker has no place to keep events it can't save. They are only logged.
+- The ingest API doesn't check the fields inside each event.
+- There is no deployment setup for the three apps, and no database migrations.
+- The SDKs aren't published to npm or PyPI.

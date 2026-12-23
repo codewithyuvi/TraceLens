@@ -25,6 +25,7 @@ export class ObservabilityClient {
     private maxQueueSize: number;
     private timer: NodeJS.Timeout;
     private sending: Promise<void> | null = null;
+    private inFlight = 0; // Events in the request being sent
     private sendSize = MAX_EVENTS_PER_REQUEST;
     private failures = 0;
     private retryAt = 0;
@@ -220,7 +221,10 @@ export class ObservabilityClient {
     private async sendAll() {
         while (this.queue.length > 0 && Date.now() >= this.retryAt) {
             const batch = this.queue.splice(0, this.sendSize);
-            const result = await this.send(batch);
+            this.inFlight = batch.length;
+            const result = await this.send(batch).finally(() => {
+                this.inFlight = 0;
+            });
 
             if (result === 'sent') {
                 if (this.failures > 0 || this.dropped > 0) {
@@ -296,8 +300,9 @@ export class ObservabilityClient {
             // Do not wait past the deadline for a slow server
             await Promise.race([this.flush(), until(deadline)]);
         }
-        if (this.queue.length > 0 || this.sending) {
-            console.error(`[llm-obs-sdk] ${this.queue.length + (this.sending ? this.sendSize : 0)} events were not sent before shutdown`);
+        const unsent = this.queue.length + this.inFlight;
+        if (unsent > 0) {
+            console.error(`[llm-obs-sdk] ${unsent} events were not sent before shutdown`);
         }
     }
 }

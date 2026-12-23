@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "node --env-file=../../.env ../../node_modules/next/dist/bin/next dev -p 3002",
     "build": "next build",
-    "start": "node --env-file=../../.env ../../node_modules/next/dist/bin/next start -p 3002"
+    "start": "node --env-file=../../.env ../../node_modules/next/dist/bin/next start -p 3002",
+    "test": "node --import tsx --test tests/unit/*.test.ts",
+    "test:integration": "node --env-file=../../.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts"
   },
   "dependencies": {
     "@clickhouse/client": "^1.11.1",
@@ -21,6 +23,7 @@
     "autoprefixer": "^10.4.20",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.2"
   }
 }

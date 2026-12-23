@@ -80,7 +80,8 @@ export async function getTraces(projectIds: string[], filters: TraceFilters = {}
        ORDER BY timestamp DESC, trace_id DESC LIMIT ${PAGE_SIZE + 1}`,
         query_params: {
             projects: projectIds,
-            q: `%${search}%`,
+            // % and _ are wildcards in ILIKE, so they are escaped to be searched as themselves
+            q: `%${search?.replace(/[\\%_]/g, '\\$&')}%`,
             hours,
             user,
             session,

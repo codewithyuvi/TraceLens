@@ -85,7 +85,9 @@ function eventMessages(span: OtelSpan, side: 'input' | 'output') {
         const isInput = /^gen_ai\.(system|user|assistant|tool)\.message$/.test(e.name);
         if (side === 'input' ? isInput : e.name === 'gen_ai.choice') {
             const role = e.name.split('.')[1];
-            found.push(side === 'input' ? { role, ...e.attributes } : e.attributes);
+            // A choice holds the answer in "message", often as a JSON string
+            const answer = side === 'output' ? parseJson(e.attributes.message) : undefined;
+            found.push(side === 'input' ? { role, ...e.attributes } : answer && typeof answer === 'object' ? answer : e.attributes);
         }
     }
     return found.length > 0 ? found : undefined;
@@ -178,7 +180,10 @@ export function spansToEvents(spans: OtelSpan[]): Event[] {
 
     for (const span of spans) {
         const a = span.attributes;
-        const model = text(a, ['gen_ai.response.model', 'gen_ai.request.model', 'llm.model_name', 'ai.model.id']);
+        const settings = parseJson(a['llm.invocation_parameters']) as { model?: unknown } | undefined;
+        const model =
+            text(a, ['gen_ai.response.model', 'gen_ai.request.model', 'llm.model_name', 'ai.model.id']) ??
+            (typeof settings?.model === 'string' && settings.model ? settings.model : undefined);
         const type = stepType(span, model);
         const promptTokens = count(a, [
             'gen_ai.usage.input_tokens',

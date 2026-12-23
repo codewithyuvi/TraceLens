@@ -1,17 +1,36 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tracelens"
+name = "yuvrajbansal30-tracelens"
 version = "0.1.0"
-description = "Send traces of your AI app to TraceLens"
+description = "Trace your AI app's model calls, tokens, costs and errors in TraceLens, with automatic tracing for OpenAI."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "codewithyuvi" }]
 requires-python = ">=3.9"
 dependencies = []
+keywords = ["tracelens", "llm", "observability", "tracing", "openai", "ai", "monitoring", "prompts"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
 
 [project.optional-dependencies]
 openai = ["openai>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/codewithyuvi/TraceLens"
+Source = "https://github.com/codewithyuvi/TraceLens/tree/main/packages/sdk-python"
+Issues = "https://github.com/codewithyuvi/TraceLens/issues"
 
 [tool.setuptools]
 packages = ["tracelens"]

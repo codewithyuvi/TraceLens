@@ -1,13 +1,15 @@
 # TraceLens SDK for Python
 
-Send traces of your AI app to TraceLens. Works with Python 3.9 and later, with no other packages needed.
+Send traces of your AI app to [TraceLens](https://github.com/codewithyuvi/TraceLens): every model call with its input, output, tokens, cost, time and errors. Works with Python 3.9 and later, with no other packages needed.
 
 ## Install
 
 ```bash
-pip install ./packages/sdk-python            # from this repository
-pip install "./packages/sdk-python[openai]"  # also installs the OpenAI library
+pip install yuvrajbansal30-tracelens
+pip install "yuvrajbansal30-tracelens[openai]"  # also installs the OpenAI library
 ```
+
+In your code, import it as `tracelens`. You need a TraceLens server and a project API key, which you create on the **API keys** page of the dashboard.
 
 ## Automatic tracing for OpenAI
 
@@ -85,3 +87,7 @@ Traces are sent in the background, so your app never waits for TraceLens.
 cd packages/sdk-python
 python -m unittest discover tests
 ```
+
+## License
+
+MIT

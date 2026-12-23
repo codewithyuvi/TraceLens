@@ -1,8 +1,21 @@
 # TraceLens
 
+[![npm](https://img.shields.io/npm/v/@yuvrajbansal30/tracelens?label=npm)](https://www.npmjs.com/package/@yuvrajbansal30/tracelens)
+[![PyPI](https://img.shields.io/pypi/v/yuvrajbansal30-tracelens?label=PyPI)](https://pypi.org/project/yuvrajbansal30-tracelens/)
+[![Tests](https://github.com/codewithyuvi/TraceLens/actions/workflows/tests.yml/badge.svg)](https://github.com/codewithyuvi/TraceLens/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 TraceLens records what your AI app does, so you can see every model call, what it cost, and where it went wrong. You can also keep your prompts in it and test them against a set of questions before you ship them.
 
 It works like [Langfuse](https://langfuse.com): you add a small SDK to your app, and the traces show up in a dashboard.
+
+## SDKs
+
+| Language | Install | Package |
+|---|---|---|
+| JavaScript and TypeScript | `npm install @yuvrajbansal30/tracelens` | [@yuvrajbansal30/tracelens on npm](https://www.npmjs.com/package/@yuvrajbansal30/tracelens) |
+| Python | `pip install yuvrajbansal30-tracelens` | [yuvrajbansal30-tracelens on PyPI](https://pypi.org/project/yuvrajbansal30-tracelens/) |
+| Any other language | Any OpenTelemetry exporter | [OpenTelemetry setup](docs/opentelemetry.md) |
 
 ## What it does
 
@@ -81,7 +94,7 @@ Once your account exists, you can set `ALLOW_SIGNUP="false"` in `.env` so nobody
 npm install @yuvrajbansal30/tracelens
 ```
 
-The SDK's code is in `packages/sdk`, and [its README](packages/sdk/README.md) lists every option. To use it inside this repository, build it once with `npm run build -w packages/sdk`.
+The SDK is [on npm](https://www.npmjs.com/package/@yuvrajbansal30/tracelens). Its code is in `packages/sdk`, and [its README](packages/sdk/README.md) lists every option. To use it inside this repository, build it once with `npm run build -w packages/sdk`.
 
 Automatic tracing of OpenAI calls:
 
@@ -125,10 +138,10 @@ const prompt = await tracelens.getPrompt('support-bot');
 
 ### Python
 
-The Python SDK is in `packages/sdk-python`, and needs no other packages. See [its README](packages/sdk-python/README.md).
+The Python SDK is [on PyPI](https://pypi.org/project/yuvrajbansal30-tracelens/), and needs no other packages. Its code is in `packages/sdk-python`, and [its README](packages/sdk-python/README.md) lists every option.
 
 ```bash
-pip install ./packages/sdk-python
+pip install yuvrajbansal30-tracelens
 ```
 
 ```python
@@ -203,4 +216,3 @@ TraceLens runs well locally, but it isn't ready for production yet:
 - The worker has no place to keep events it can't save. They are only logged.
 - The ingest API doesn't check the fields inside each event.
 - There is no deployment setup for the three apps, and no database migrations.
-- The Python SDK isn't published to PyPI.

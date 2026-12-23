@@ -77,13 +77,17 @@ Once your account exists, you can set `ALLOW_SIGNUP="false"` in `.env` so nobody
 
 ### JavaScript
 
-The SDK is in `packages/sdk` and isn't published to npm yet. Build it once with `npm run build -w packages/sdk`. Inside this repository, import it as `@llm-obs/sdk`. From another app, install it with `npm install /path/to/packages/sdk`.
+```bash
+npm install @yuvrajbansal30/tracelens
+```
+
+The SDK's code is in `packages/sdk`, and [its README](packages/sdk/README.md) lists every option. To use it inside this repository, build it once with `npm run build -w packages/sdk`.
 
 Automatic tracing of OpenAI calls:
 
 ```js
 import OpenAI from 'openai';
-import { init, observeOpenAI } from '@llm-obs/sdk';
+import { init, observeOpenAI } from '@yuvrajbansal30/tracelens';
 
 const tracelens = init({ apiKey: process.env.TRACELENS_API_KEY, endpoint: 'http://localhost:4000' });
 const ai = observeOpenAI(new OpenAI(), tracelens, { traceName: 'support-bot', userId: 'u1' });
@@ -199,4 +203,4 @@ TraceLens runs well locally, but it isn't ready for production yet:
 - The worker has no place to keep events it can't save. They are only logged.
 - The ingest API doesn't check the fields inside each event.
 - There is no deployment setup for the three apps, and no database migrations.
-- The SDKs aren't published to npm or PyPI.
+- The Python SDK isn't published to PyPI.

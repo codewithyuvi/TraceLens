@@ -64,7 +64,7 @@ export class ObservabilityClient {
             const extra = this.queue.length - this.maxQueueSize;
             this.queue.splice(0, extra);
             if (this.dropped === 0) {
-                console.error(`[llm-obs-sdk] Over ${this.maxQueueSize} events are waiting to be sent; dropping the oldest`);
+                console.error(`[tracelens] Over ${this.maxQueueSize} events are waiting to be sent; dropping the oldest`);
             }
             this.dropped += extra;
         }
@@ -199,10 +199,10 @@ export class ObservabilityClient {
             this.prompts.set(name, { prompt: body.prompt, freshUntil: Date.now() + PROMPT_CACHE_MS });
             return body.prompt;
         } catch (err) {
-            if (!cached) throw new Error(`[llm-obs-sdk] Could not get prompt "${name}"`, { cause: err });
+            if (!cached) throw new Error(`[tracelens] Could not get prompt "${name}"`, { cause: err });
 
             // Keep the host AI app working with the last known version, and ask again in a minute
-            console.error(`[llm-obs-sdk] Could not refresh prompt "${name}", using v${cached.prompt.version}:`, err);
+            console.error(`[tracelens] Could not refresh prompt "${name}", using v${cached.prompt.version}:`, err);
             cached.freshUntil = Date.now() + PROMPT_CACHE_MS;
             return cached.prompt;
         }
@@ -229,7 +229,7 @@ export class ObservabilityClient {
             if (result === 'sent') {
                 if (this.failures > 0 || this.dropped > 0) {
                     const lost = this.dropped > 0 ? `; ${this.dropped} older events were dropped while waiting` : '';
-                    console.error(`[llm-obs-sdk] Sending traces works again${lost}`);
+                    console.error(`[tracelens] Sending traces works again${lost}`);
                 }
                 this.failures = 0;
                 this.dropped = 0;
@@ -248,7 +248,7 @@ export class ObservabilityClient {
                 const wait = Math.max(result.retryAfterMs ?? 0, backoff * (0.5 + Math.random() / 2));
                 this.retryAt = Date.now() + wait;
                 if (this.failures === 1) {
-                    console.error(`[llm-obs-sdk] Could not send traces (${result.reason}); trying again`);
+                    console.error(`[tracelens] Could not send traces (${result.reason}); trying again`);
                 }
             }
         }
@@ -283,7 +283,7 @@ export class ObservabilityClient {
             };
         }
         // Such as a wrong API key
-        console.error(`[llm-obs-sdk] Server rejected ${batch.length} events (HTTP ${res.status})`);
+        console.error(`[tracelens] Server rejected ${batch.length} events (HTTP ${res.status})`);
         return 'rejected';
     }
 
@@ -302,7 +302,7 @@ export class ObservabilityClient {
         }
         const unsent = this.queue.length + this.inFlight;
         if (unsent > 0) {
-            console.error(`[llm-obs-sdk] ${unsent} events were not sent before shutdown`);
+            console.error(`[tracelens] ${unsent} events were not sent before shutdown`);
         }
     }
 }

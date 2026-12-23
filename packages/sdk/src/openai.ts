@@ -273,6 +273,6 @@ function safely(work: () => void) {
     try {
         work();
     } catch (err) {
-        console.error('[llm-obs-sdk] Could not record an OpenAI call:', err);
+        console.error('[tracelens] Could not record an OpenAI call:', err);
     }
 }

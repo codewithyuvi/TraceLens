@@ -1,17 +1,52 @@
 {
-  "name": "@llm-obs/sdk",
+  "name": "@yuvrajbansal30/tracelens",
   "version": "0.1.0",
+  "description": "Trace your AI app's model calls, tokens, costs and errors in TraceLens, with automatic tracing for OpenAI.",
+  "license": "MIT",
+  "author": "codewithyuvi",
+  "keywords": [
+    "tracelens",
+    "llm",
+    "observability",
+    "tracing",
+    "openai",
+    "ai",
+    "monitoring",
+    "evals",
+    "prompts"
+  ],
+  "homepage": "https://github.com/codewithyuvi/TraceLens/tree/main/packages/sdk#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codewithyuvi/TraceLens.git",
+    "directory": "packages/sdk"
+  },
+  "bugs": "https://github.com/codewithyuvi/TraceLens/issues",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "tsc"
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "prepublishOnly": "npm run build"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "openai": "^7.82.1",
     "typescript": "^5.8.2"
-  },
-  "dependencies": {
-    "crypto": "^1.0.1"
   }
 }

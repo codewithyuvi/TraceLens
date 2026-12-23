@@ -4,6 +4,7 @@ export interface SDKConfig {
   endpoint: string;         // e.g. "http://localhost:4000"
   flushIntervalMs?: number; // kitni der me data bhejna hai (default 2000ms)
   batchSize?: number;       // ek saath kitne events bhejne hain (default 20)
+  maxQueueSize?: number;    // events kept while the server cannot be reached (default 10000)
 }
 
 // 2. Record of AI Request

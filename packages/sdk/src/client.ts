@@ -10,18 +10,33 @@ import type {
 const PROMPT_CACHE_MS = 60_000;
 const PROMPT_TIMEOUT_MS = 5_000;
 
+// Sending traces
+const SEND_TIMEOUT_MS = 15_000;
+const MAX_EVENTS_PER_REQUEST = 500; // The server accepts up to 1000
+const FIRST_RETRY_MS = 1_000;
+const LONGEST_RETRY_MS = 60_000;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
 export class ObservabilityClient {
     private apiKey: string;
     private endpoint: string;
     private batchSize: number;
     private queue: QueuedEvent[] = [];
+    private maxQueueSize: number;
     private timer: NodeJS.Timeout;
+    private sending: Promise<void> | null = null;
+    private sendSize = MAX_EVENTS_PER_REQUEST;
+    private failures = 0;
+    private retryAt = 0;
+    private dropped = 0;
+    private stopped = false;
     private prompts = new Map<string, { prompt: Prompt; freshUntil: number }>();
 
     constructor(config: SDKConfig) {
         this.apiKey = config.apiKey;
         this.endpoint = config.endpoint.replace(/\/+$/, ''); // Remove trailing slash
         this.batchSize = config.batchSize ?? 20;
+        this.maxQueueSize = config.maxQueueSize ?? 10_000;
 
         const interval = config.flushIntervalMs ?? 2000;
         this.timer = setInterval(() => {
@@ -30,11 +45,29 @@ export class ObservabilityClient {
 
         // Prevent timer from keeping the Node.js process alive on exit
         this.timer.unref();
+
+        // Send what is left when a Node.js app ends on its own. Not on Ctrl+C or a
+        // crash: call shutdown() for those, and in serverless functions.
+        process.once?.('beforeExit', () => {
+            if (this.queue.length > 0 && !this.stopped) void this.shutdown();
+        });
     }
 
     // Push an event to the queue and flush if batchSize is reached
     private enqueue(event: QueuedEvent) {
+        if (this.stopped) return;
         this.queue.push(event);
+
+        // While the server cannot be reached, keep only the newest events
+        if (this.queue.length > this.maxQueueSize) {
+            const extra = this.queue.length - this.maxQueueSize;
+            this.queue.splice(0, extra);
+            if (this.dropped === 0) {
+                console.error(`[llm-obs-sdk] Over ${this.maxQueueSize} events are waiting to be sent; dropping the oldest`);
+            }
+            this.dropped += extra;
+        }
+
         if (this.queue.length >= this.batchSize) {
             void this.flush();
         }
@@ -174,32 +207,98 @@ export class ObservabilityClient {
         }
     }
 
-    // Flush all queued events to the Ingest API
-    async flush() {
-        if (this.queue.length === 0) return;
+    // Send the waiting events to the Ingest API. Events the server could not take
+    // stay in the queue and are tried again later, waiting longer after each failure.
+    flush(): Promise<void> {
+        if (this.queue.length === 0 || Date.now() < this.retryAt) return Promise.resolve();
+        this.sending ??= this.sendAll().finally(() => {
+            this.sending = null;
+        });
+        return this.sending;
+    }
 
-        const batch = this.queue.splice(0, this.queue.length);
+    private async sendAll() {
+        while (this.queue.length > 0 && Date.now() >= this.retryAt) {
+            const batch = this.queue.splice(0, this.sendSize);
+            const result = await this.send(batch);
+
+            if (result === 'sent') {
+                if (this.failures > 0 || this.dropped > 0) {
+                    const lost = this.dropped > 0 ? `; ${this.dropped} older events were dropped while waiting` : '';
+                    console.error(`[llm-obs-sdk] Sending traces works again${lost}`);
+                }
+                this.failures = 0;
+                this.dropped = 0;
+                this.sendSize = Math.min(MAX_EVENTS_PER_REQUEST, this.sendSize * 2);
+            } else if (result === 'too-large' && batch.length > 1) {
+                // Send it again in smaller parts
+                this.queue.unshift(...batch);
+                this.sendSize = Math.ceil(batch.length / 2);
+            } else if (result === 'too-large' || result === 'rejected') {
+                // Sending again would fail the same way
+            } else {
+                this.queue.unshift(...batch);
+                this.failures++;
+                const backoff = Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** (this.failures - 1));
+                // Some randomness, so many apps do not all retry at the same moment
+                const wait = Math.max(result.retryAfterMs ?? 0, backoff * (0.5 + Math.random() / 2));
+                this.retryAt = Date.now() + wait;
+                if (this.failures === 1) {
+                    console.error(`[llm-obs-sdk] Could not send traces (${result.reason}); trying again`);
+                }
+            }
+        }
+    }
+
+    private async send(
+        batch: QueuedEvent[]
+    ): Promise<'sent' | 'too-large' | 'rejected' | { reason: string; retryAfterMs?: number }> {
+        let res: Response;
         try {
-            const res = await fetch(`${this.endpoint}/v1/traces`, {
+            res = await fetch(`${this.endpoint}/v1/traces`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'x-api-key': this.apiKey,
                 },
                 body: JSON.stringify({ events: batch }),
+                signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
             });
-            if (!res.ok) {
-                console.error(`[llm-obs-sdk] Server rejected ${batch.length} events (HTTP ${res.status})`);
-            }
         } catch (err) {
             // Never crash the host AI app on network errors
-            console.error('[llm-obs-sdk] Flush failed:', err);
+            return { reason: err instanceof Error && err.name === 'TimeoutError' ? 'no answer' : 'server not reachable' };
         }
+
+        if (res.ok) return 'sent';
+        if (res.status === 413) return 'too-large';
+        if (res.status === 429 || res.status === 408 || res.status >= 500) {
+            const seconds = Number(res.headers.get('retry-after'));
+            return {
+                reason: res.status === 429 ? 'server busy' : `HTTP ${res.status}`,
+                retryAfterMs: seconds > 0 ? seconds * 1000 : undefined,
+            };
+        }
+        // Such as a wrong API key
+        console.error(`[llm-obs-sdk] Server rejected ${batch.length} events (HTTP ${res.status})`);
+        return 'rejected';
     }
 
-    async shutdown() {
+    // Stop recording and send what is left, trying for up to timeoutMs
+    async shutdown(timeoutMs = SHUTDOWN_TIMEOUT_MS) {
+        this.stopped = true;
         clearInterval(this.timer);
-        await this.flush();
+        const deadline = Date.now() + timeoutMs;
+
+        const until = (time: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, time - Date.now())));
+
+        while (this.queue.length > 0 && Date.now() < deadline) {
+            await until(Math.min(this.retryAt, deadline));
+            // Do not wait past the deadline for a slow server
+            await Promise.race([this.flush(), until(deadline)]);
+        }
+        if (this.queue.length > 0 || this.sending) {
+            console.error(`[llm-obs-sdk] ${this.queue.length + (this.sending ? this.sendSize : 0)} events were not sent before shutdown`);
+        }
     }
 }
 

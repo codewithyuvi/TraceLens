@@ -19,8 +19,8 @@ describe('traces, costs and the overview', () => {
         main = await newProject(account, 'Main');
         side = await newProject(account, 'Side');
 
-        const add = (name: string, opts: Parameters<typeof traceEvents>[0]) => {
-            const t = traceEvents({ name, ...opts });
+        const add = (name: string, opts: Omit<Parameters<typeof traceEvents>[0], 'name'>) => {
+            const t = traceEvents({ ...opts, name });
             ids[name] = t.traceId;
             return t.events;
         };

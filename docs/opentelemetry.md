@@ -1,7 +1,7 @@
 # Sending traces with OpenTelemetry
 
 Apps in any language can send traces to TraceLens with the standard OpenTelemetry packages.
-JavaScript apps can also use the TraceLens SDK in `packages/sdk`.
+JavaScript and Python apps can also use the TraceLens SDKs in `packages/sdk` and `packages/sdk-python`, which are simpler to set up and can fetch prompts.
 
 ## Settings
 

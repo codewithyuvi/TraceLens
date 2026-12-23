@@ -3,6 +3,8 @@ import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
 import { createRateLimiter, limitFromEnv } from './rate-limit';
 import { redactEvent } from './redact';
+import { spansToEvents } from './otel-events';
+import { decodeProtobuf, encodeProtobufResponse, OtlpError, readSpans } from './otlp';
 
 const app = express();
 // On unless explicitly turned off
@@ -10,6 +12,7 @@ const REDACT = process.env.REDACT_TRACES !== 'false';
 const PORT = Number(process.env.INGEST_PORT || 4000);
 
 const MAX_EVENTS_PER_REQUEST = 1000;
+const MAX_OTEL_SPANS_PER_REQUEST = 5000;
 
 // Per client address, checked before the body is read or the key is looked up,
 // so floods of invalid requests stay cheap
@@ -24,7 +27,9 @@ app.use('/v1', (req, res, next) => {
     next();
 });
 
-app.use(express.json({ limit: '2mb' }));
+// OpenTelemetry exports are read by their own route, which also accepts binary protobuf
+const parseJson = express.json({ limit: '2mb' });
+app.use((req, res, next) => (req.path.startsWith('/v1/otel/') ? next() : parseJson(req, res, next)));
 
 // Requests per minute that one project may send
 const takeProjectSlot = createRateLimiter(limitFromEnv(process.env.INGEST_RATE_LIMIT, 1200));
@@ -50,7 +55,8 @@ async function resolveProjectId(apiKey: string): Promise<string | null> {
 
 // Finds the project of the API key and counts the request against its limit
 async function requireProject(req: Request, res: Response, next: NextFunction) {
-    const apiKey = req.header('x-api-key');
+    // OpenTelemetry tools that can only set Authorization send "Bearer <key>"
+    const apiKey = req.header('x-api-key') || req.header('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!apiKey) {
         res.status(401).json({ error: 'Missing x-api-key header' });
         return;
@@ -127,6 +133,53 @@ app.post('/v1/traces', requireProject, async (req, res) => {
         res.status(500).json({ error: 'Failed to enqueue events' });
     }
 });
+
+// OpenTelemetry (OTLP over HTTP), so apps in any language can send traces.
+// Exporters are pointed at http://<host>:4000/v1/otel and add /v1/traces themselves.
+app.post(
+    '/v1/otel/v1/traces',
+    requireProject,
+    express.raw({ type: () => true, limit: '10mb' }),
+    async (req, res) => {
+        const contentType = (req.header('content-type') || '').split(';')[0].trim().toLowerCase();
+        const isJson = contentType === 'application/json';
+        if (!isJson && contentType !== 'application/x-protobuf') {
+            res.status(415).json({ error: 'Send application/x-protobuf or application/json' });
+            return;
+        }
+        const body: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+
+        let spans, rejected;
+        try {
+            ({ spans, rejected } = readSpans(isJson ? JSON.parse(body.toString('utf8') || '{}') : decodeProtobuf(body)));
+        } catch (err) {
+            const reason = err instanceof OtlpError ? err.message : 'not valid OTLP';
+            res.status(400).json({ error: `Could not read the export: ${reason}` });
+            return;
+        }
+        if (spans.length > MAX_OTEL_SPANS_PER_REQUEST) {
+            res.status(413).json({ error: `At most ${MAX_OTEL_SPANS_PER_REQUEST} spans per request` });
+            return;
+        }
+
+        try {
+            const events = spansToEvents(spans);
+            if (events.length > 0) await publishEvents(res.locals.projectId, REDACT ? events.map(redactEvent) : events);
+        } catch (err) {
+            console.error('[ingest-api] Failed to publish OpenTelemetry spans:', err);
+            // 503 tells exporters to send it again later
+            res.status(503).json({ error: 'Failed to enqueue spans' });
+            return;
+        }
+
+        const message = rejected > 0 ? `${rejected} spans had no valid trace or span id` : '';
+        if (isJson) {
+            res.status(200).json(rejected > 0 ? { partialSuccess: { rejectedSpans: String(rejected), errorMessage: message } } : {});
+        } else {
+            res.status(200).type('application/x-protobuf').send(encodeProtobufResponse(rejected, message));
+        }
+    }
+);
 
 async function start() {
     await connectKafka();

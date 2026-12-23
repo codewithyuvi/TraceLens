@@ -13,8 +13,17 @@ interface ApiKey {
 interface Project {
   id: string;
   name: string;
+  retentionDays: number | null;
   apiKeys: ApiKey[];
 }
+
+const KEEP_FOR = [
+  [7, '7 days'],
+  [30, '30 days'],
+  [90, '90 days'],
+  [365, '1 year'],
+  [null, 'Forever'],
+] as const;
 
 export default function KeysPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -60,6 +69,26 @@ export default function KeysPage() {
     setError(res.ok ? '' : 'Could not rename the project. Try again.');
     if (res.ok) await loadProjects();
     return res.ok;
+  }
+
+  async function setRetention(project: Project, value: string) {
+    const days = value === '' ? null : Number(value);
+    const shorter = days !== null && (project.retentionDays === null || days < project.retentionDays);
+    if (
+      shorter &&
+      !window.confirm(
+        `Delete traces in "${project.name}" that are older than ${days} days? This happens within an hour and cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    const res = await apiFetch(`/api/projects/${project.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ retentionDays: days }),
+    });
+    setError(res.ok ? '' : 'Could not change how long traces are kept. Try again.');
+    await loadProjects();
   }
 
   async function deleteProject(e: React.FormEvent) {
@@ -166,6 +195,25 @@ export default function KeysPage() {
               </div>
             </form>
           )}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-3 text-sm">
+            <label htmlFor={`keep-${p.id}`} className="font-medium">Keep traces for</label>
+            <select
+              id={`keep-${p.id}`}
+              value={p.retentionDays ?? ''}
+              onChange={(e) => setRetention(p, e.target.value)}
+              className="field py-1"
+            >
+              {KEEP_FOR.map(([days, label]) => (
+                <option key={label} value={days ?? ''}>{label}</option>
+              ))}
+              {p.retentionDays !== null && !KEEP_FOR.some(([days]) => days === p.retentionDays) && (
+                <option value={p.retentionDays}>{p.retentionDays} days</option>
+              )}
+            </select>
+            <span className="text-xs text-muted">
+              {p.retentionDays === null ? 'Traces are never deleted.' : 'Older traces are deleted every hour.'}
+            </span>
+          </div>
           {p.apiKeys.length === 0 && (
             <p className="px-4 py-3 text-sm text-muted">This project has no active key.</p>
           )}

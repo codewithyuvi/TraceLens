@@ -5,21 +5,33 @@ import { deleteProjectTraces } from '@/lib/clickhouse';
 
 type Context = { params: Promise<{ id: string }> };
 
-// Rename a project
+// Rename a project, or change how long its traces are kept
 export async function PATCH(req: NextRequest, context: Context) {
     const user = await getCurrentUser();
     if (!user) return unauthorized();
 
-    const { name } = (await req.json()) as { name?: string };
-    if (!name?.trim()) {
-        return NextResponse.json({ error: 'Project name is required' }, { status: 400 });
+    const body = (await req.json()) as { name?: unknown; retentionDays?: unknown };
+    const data: { name?: string; retentionDays?: number | null } = {};
+    if ('name' in body) {
+        if (typeof body.name !== 'string' || !body.name.trim()) {
+            return NextResponse.json({ error: 'Project name is required' }, { status: 400 });
+        }
+        data.name = body.name.trim();
+    }
+    if ('retentionDays' in body) {
+        const days = body.retentionDays;
+        // null keeps traces forever
+        if (days !== null && !(Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 3650)) {
+            return NextResponse.json({ error: 'retentionDays must be 1 to 3650, or null' }, { status: 400 });
+        }
+        data.retentionDays = days as number | null;
+    }
+    if (Object.keys(data).length === 0) {
+        return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
     }
 
     const { id } = await context.params;
-    const { count } = await prisma.project.updateMany({
-        where: { id, userId: user.id },
-        data: { name: name.trim() },
-    });
+    const { count } = await prisma.project.updateMany({ where: { id, userId: user.id }, data });
     if (count === 0) return notFound('Project');
     return NextResponse.json({ ok: true });
 }

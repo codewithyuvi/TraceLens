@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "^1.11.1",
+    "@llm-obs/db": "*",
     "kafkajs": "^2.2.4"
   },
   "devDependencies": {

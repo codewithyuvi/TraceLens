@@ -5,6 +5,7 @@ import {
     type TraceRow,
     type ObservationRow,
 } from './clickhouse';
+import { startRetention } from './retention';
 
 const brokers = (process.env.KAFKA_BROKERS || '127.0.0.1:9092').split(',');
 const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
@@ -45,6 +46,7 @@ async function start() {
     await consumer.connect();
     await consumer.subscribe({ topic, fromBeginning: true });
     console.log(`[worker] Subscribed to topic "${topic}" on ${brokers.join(', ')}`);
+    startRetention();
 
     await consumer.run({
         eachBatch: async ({ batch }) => {

@@ -1,0 +1,121 @@
+name: Tests
+
+# Runs every test on each pull request, and on main after a merge.
+# The whole app runs on GitHub's machine with throwaway data, so no secrets are needed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same pull request stops the older run
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: All tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Write the settings for this run
+        run: |
+          cp .env.example .env
+          sed -i 's/change-me/ci-only-password/g' .env
+          sed -i "s/^ENCRYPTION_KEY=.*/ENCRYPTION_KEY=\"$(openssl rand -hex 32)\"/" .env
+
+      - name: Start Postgres, ClickHouse and Kafka
+        run: docker compose up -d
+
+      - name: Install packages
+        run: |
+          npm ci
+          npm run db:generate
+
+      # ---------- Tests that need nothing running ----------
+
+      - name: Python SDK tests
+        working-directory: packages/sdk-python
+        run: python -m unittest discover tests -v
+
+      - name: Build the JavaScript SDK
+        run: npm run build -w packages/sdk
+
+      - name: Ingest API tests
+        run: npm test -w apps/ingest-api
+
+      - name: Web app fast tests
+        run: npm test -w apps/web
+
+      - name: Type checks
+        run: |
+          npx tsc --noEmit -p apps/ingest-api
+          npx tsc --noEmit -p apps/worker
+          npx tsc --noEmit -p apps/web
+
+      # ---------- The whole app, for the integration tests ----------
+
+      - name: Wait for the databases and Kafka
+        run: |
+          for i in $(seq 1 60); do
+            pg=$(docker exec llm-obs-postgres pg_isready -U postgres -d llm_obs >/dev/null 2>&1 && echo ok)
+            ch=$(curl -sf http://localhost:8124/ping >/dev/null && echo ok)
+            kafka=$(docker exec llm-obs-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 && echo ok)
+            if [ "$pg$ch$kafka" = "okokok" ]; then echo "Ready"; exit 0; fi
+            sleep 3
+          done
+          echo "Postgres: ${pg:-not ready}, ClickHouse: ${ch:-not ready}, Kafka: ${kafka:-not ready}"
+          exit 1
+
+      - name: Create the database tables
+        run: npm run db:push
+
+      - name: Build the web app
+        run: |
+          set -a; . ./.env; set +a
+          npm run build -w apps/web
+
+      - name: Start the ingest API, worker and web app
+        run: |
+          TSX="$PWD/node_modules/tsx/dist/cli.mjs"
+          (cd apps/ingest-api && nohup node --env-file=../../.env "$TSX" src/index.ts > ../../ingest-api.log 2>&1 &)
+          (cd apps/worker && nohup node --env-file=../../.env "$TSX" src/index.ts > ../../worker.log 2>&1 &)
+          nohup npm run start -w apps/web > web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:4000/health >/dev/null && curl -sf http://localhost:3002/login >/dev/null \
+              && grep -q "Consumer has joined the group" worker.log; then
+              echo "Ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "The app did not start"; exit 1
+
+      - name: Web app integration tests
+        run: npm run test:integration -w apps/web
+
+      - name: Show logs if something failed
+        if: failure()
+        run: |
+          for f in ingest-api.log worker.log web.log; do
+            echo "::group::$f"; cat "$f" 2>/dev/null || echo "(none)"; echo "::endgroup::"
+          done
+          echo "::group::Docker services"; docker compose ps; docker compose logs --tail 100; echo "::endgroup::"

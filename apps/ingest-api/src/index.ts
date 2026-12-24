@@ -5,6 +5,7 @@ import { createRateLimiter, limitFromEnv } from './rate-limit';
 import { redactEvent } from './redact';
 import { spansToEvents } from './otel-events';
 import { decodeProtobuf, encodeProtobufResponse, OtlpError, readSpans } from './otlp';
+import { checkEvents, describeProblems, type TraceEvent } from './validate';
 
 const app = express();
 // On unless explicitly turned off
@@ -110,9 +111,7 @@ app.get('/v1/prompts/:name', requireProject, async (req, res) => {
 
 app.post('/v1/traces', requireProject, async (req, res) => {
     const projectId: string = res.locals.projectId;
-    const { events } = req.body as {
-        events?: Array<{ kind: string; data: Record<string, unknown> }>;
-    };
+    const { events } = (req.body ?? {}) as { events?: unknown };
 
     if (!Array.isArray(events) || events.length === 0) {
         res.status(400).json({ error: 'events must be a non-empty array' });
@@ -124,9 +123,17 @@ app.post('/v1/traces', requireProject, async (req, res) => {
         return;
     }
 
+    // One bad event rejects the request, so nothing half-sent is stored
+    const problems = checkEvents(events);
+    if (problems.length > 0) {
+        res.status(400).json(describeProblems(problems));
+        return;
+    }
+
     try {
+        const valid = events as TraceEvent[];
         // Redact before queuing, so secrets never reach Kafka or ClickHouse
-        await publishEvents(projectId, REDACT ? events.map(redactEvent) : events);
+        await publishEvents(projectId, REDACT ? valid.map(redactEvent) : valid);
         res.status(202).json({ accepted: events.length });
     } catch (err) {
         console.error('[ingest-api] Failed to publish to Kafka:', err);

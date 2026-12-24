@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { Kafka, Partitioners, logLevel, type KafkaMessage } from 'kafkajs';
-import { countRows, newAccount, newProject, sendTraces, traceEvents, useTestAccounts, waitFor } from './helpers';
+import { countRows, newAccount, newProject, traceEvents, useTestAccounts, waitFor } from './helpers';
 
 useTestAccounts();
 
@@ -57,6 +57,17 @@ async function deadLettersOf(projectId: string, from: Awaited<ReturnType<typeof 
     return found;
 }
 
+// Puts messages straight on a topic, past the ingest API's checks
+async function produce(topic: string, messages: { key: string; value: string; headers?: Record<string, string> }[]) {
+    const producer = kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
+    await producer.connect();
+    try {
+        await producer.send({ topic, messages });
+    } finally {
+        await producer.disconnect();
+    }
+}
+
 const header = (m: KafkaMessage, name: string) => m.headers?.[name]?.toString();
 
 // Runs the worker's dead-letters command and returns what it printed
@@ -70,14 +81,21 @@ function deadLettersCommand(...args: string[]) {
 describe('events the worker cannot read or save', () => {
     test('go to the dead-letter topic while the rest of the batch is saved', async () => {
         const account = await newAccount();
-        const { id, key } = await newProject(account);
+        const { id } = await newProject(account);
         const from = await ends();
 
         const good = traceEvents({ name: 'good', model: 'gpt-4o-mini', promptTokens: 10, completionTokens: 5 });
         const unreadable = { kind: 'trace', data: { traceId: crypto.randomUUID(), name: 'bad', timestamp: 'not a date' } };
         // A date ClickHouse cannot store, so it refuses the row
         const refused = { kind: 'trace', data: { traceId: crypto.randomUUID(), name: 'bad', timestamp: '+010000-01-01T00:00:00.000Z' } };
-        await sendTraces(key, [good.events[0], unreadable, refused, good.events[1]]);
+        // The ingest API refuses such events now, but an older client or a bug could still let one through
+        await produce(
+            traceTopic,
+            [good.events[0], unreadable, refused, good.events[1]].map((event: any) => ({
+                key: event.data.traceId,
+                value: JSON.stringify({ projectId: id, ...event }),
+            }))
+        );
 
         await waitFor(async () => (await countRows('traces', id)) === 1 && (await countRows('observations', id)) === 1, 'the good trace');
         const letters = await waitFor(async () => {
@@ -110,19 +128,13 @@ describe('events the worker cannot read or save', () => {
 
         // A trace that could not be saved while ClickHouse was down
         const traceId = crypto.randomUUID();
-        const producer = kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
-        await producer.connect();
-        await producer.send({
-            topic: deadLetterTopic,
-            messages: [
-                {
-                    key: traceId,
-                    value: JSON.stringify({ projectId: id, kind: 'trace', data: { traceId, name: 'replayed', timestamp: new Date().toISOString() } }),
-                    headers: { 'tracelens-stage': 'save', 'tracelens-error': 'connect ECONNREFUSED' },
-                },
-            ],
-        });
-        await producer.disconnect();
+        await produce(deadLetterTopic, [
+            {
+                key: traceId,
+                value: JSON.stringify({ projectId: id, kind: 'trace', data: { traceId, name: 'replayed', timestamp: new Date().toISOString() } }),
+                headers: { 'tracelens-stage': 'save', 'tracelens-error': 'connect ECONNREFUSED' },
+            },
+        ]);
 
         assert.match(deadLettersCommand('list'), /1 dead letter\(s\) waiting[\s\S]*ECONNREFUSED/);
         assert.match(deadLettersCommand('replay'), /Replayed 1 dead letter/);

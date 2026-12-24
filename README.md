@@ -40,7 +40,7 @@ your app + SDK ──> ingest API ──> Kafka ──> worker ──> ClickHous
 
 1. The SDK collects events in your app and sends them in batches to the **ingest API**. If the API can't be reached, it keeps them and tries again.
 2. The ingest API checks the project's API key, removes secrets and personal data, and puts the events on **Kafka**. It answers at once, so your app never waits for the database.
-3. The **worker** reads the events from Kafka and saves them in **ClickHouse**. It also deletes traces older than each project's retention time, once an hour.
+3. The **worker** reads the events from Kafka and saves them in **ClickHouse**. An event it can't read or save goes to a dead-letter topic, and the rest are still saved. It also deletes traces older than each project's retention time, once an hour.
 4. The **dashboard**, a Next.js app, reads traces from ClickHouse, and accounts, projects, prompts and evals from **Postgres**.
 
 ## Run it locally
@@ -164,6 +164,7 @@ Point an OpenTelemetry exporter at `http://localhost:4000/v1/otel` with your API
 
 ```bash
 npm test -w apps/ingest-api                # ingest API
+npm test -w apps/worker                    # worker
 npm test -w apps/web                       # web app, fast tests
 npm run test:integration -w apps/web       # web app, against the running app
 cd packages/sdk-python && python -m unittest discover tests
@@ -195,6 +196,8 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
+| `npm run dead-letters -w apps/worker` | Lists the events the worker could not read or save, and why |
+| `npm run dead-letters -w apps/worker -- replay` | Sends them back to be saved, once the cause is fixed. Each is replayed once; any that fail again come back. |
 
 ## Settings
 
@@ -212,7 +215,5 @@ All settings are in `.env`. `.env.example` lists them with notes.
 
 TraceLens runs well locally, but it isn't ready for production yet:
 
-- If the worker restarts at the wrong moment, a trace can be saved twice.
-- The worker has no place to keep events it can't save. They are only logged.
 - The ingest API doesn't check the fields inside each event.
 - There is no deployment setup for the three apps, and no database migrations.

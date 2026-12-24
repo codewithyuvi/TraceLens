@@ -39,7 +39,7 @@ your app + SDK ──> ingest API ──> Kafka ──> worker ──> ClickHous
 ```
 
 1. The SDK collects events in your app and sends them in batches to the **ingest API**. If the API can't be reached, it keeps them and tries again.
-2. The ingest API checks the project's API key, removes secrets and personal data, and puts the events on **Kafka**. It answers at once, so your app never waits for the database.
+2. The ingest API checks the project's API key and each event, removes secrets and personal data, and puts the events on **Kafka**. A request with a bad event gets a 400 naming the event and field, and none of its events are stored. It answers at once, so your app never waits for the database.
 3. The **worker** reads the events from Kafka and saves them in **ClickHouse**. An event it can't read or save goes to a dead-letter topic, and the rest are still saved. It also deletes traces older than each project's retention time, once an hour.
 4. The **dashboard**, a Next.js app, reads traces from ClickHouse, and accounts, projects, prompts and evals from **Postgres**.
 
@@ -215,5 +215,4 @@ All settings are in `.env`. `.env.example` lists them with notes.
 
 TraceLens runs well locally, but it isn't ready for production yet:
 
-- The ingest API doesn't check the fields inside each event.
 - There is no deployment setup for the three apps, and no database migrations.

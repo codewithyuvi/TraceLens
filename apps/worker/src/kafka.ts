@@ -6,11 +6,10 @@ export const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
 // Events the worker could not read or save wait here until they are replayed
 export const deadLetterTopic = process.env.KAFKA_DEAD_LETTER_TOPIC || `${topic}-dead-letter`;
 
-export const kafka = new Kafka({
-    clientId: 'llm-obs-worker',
-    brokers,
-    logLevel: process.env.KAFKA_QUIET ? logLevel.ERROR : logLevel.INFO,
-});
+export const kafka = new Kafka({ clientId: 'llm-obs-worker', brokers });
+
+// A client that only logs errors, for commands whose output a person reads
+export const quietKafka = () => new Kafka({ clientId: 'llm-obs-dead-letters', brokers, logLevel: logLevel.ERROR });
 
 export async function ensureTopics() {
     const admin = kafka.admin();
@@ -61,4 +60,4 @@ export async function sendDeadLetters(producer: Producer, partition: number, let
     });
 }
 
-export const newProducer = () => kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
+export const newProducer = (client: Kafka = kafka) => client.producer({ createPartitioner: Partitioners.DefaultPartitioner });

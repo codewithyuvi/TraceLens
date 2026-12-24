@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yuvrajbansal30-tracelens"
-version = "0.1.0"
+version = "0.1.1"
 description = "Trace your AI app's model calls, tokens, costs and errors in TraceLens, with automatic tracing for OpenAI."
 readme = "README.md"
 license = "MIT"

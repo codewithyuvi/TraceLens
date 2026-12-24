@@ -79,6 +79,12 @@ A prompt is kept for a minute. If TraceLens can't be reached, the last version f
 
 Events are sent in batches every 2 seconds. If the server can't be reached, they are kept and sent again later, waiting longer after each failure.
 
+If the server refuses a batch, for example because of a wrong API key or an event it finds invalid, the batch isn't sent again, and the server's reason is logged:
+
+```
+[tracelens] Server rejected 1 events (HTTP 400): 1 event is not valid, so none were accepted. First: events[0].data.timestamp is required
+```
+
 What's left is sent when a Node.js app ends on its own. Call `shutdown()` before exiting in these cases:
 
 - scripts and serverless functions

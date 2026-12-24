@@ -1,6 +1,6 @@
 {
   "name": "@yuvrajbansal30/tracelens",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Trace your AI app's model calls, tokens, costs and errors in TraceLens, with automatic tracing for OpenAI.",
   "license": "MIT",
   "author": "codewithyuvi",
@@ -32,7 +32,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=18"

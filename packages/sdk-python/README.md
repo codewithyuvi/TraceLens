@@ -77,6 +77,7 @@ It is kept for a minute. If TraceLens cannot be reached, the last version fetche
 Traces are sent in the background, so your app never waits for TraceLens.
 
 - If TraceLens is down or busy, traces are kept and sent again later, waiting longer each time.
+- If TraceLens refuses a batch, for example because of a wrong API key or an event it finds invalid, the batch isn't sent again, and the server's reason is logged.
 - What is left is sent when the program ends.
 - Call `tracelens.shutdown()` yourself in serverless functions, and in apps stopped by a signal such as SIGTERM (for example by Docker). It tries for up to 10 seconds.
 - Problems are logged with Python's `logging`, under the name `tracelens`.

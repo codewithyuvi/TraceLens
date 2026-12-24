@@ -57,7 +57,14 @@ class FakeServer:
                 if fake.mode == "429":
                     return self.answer(429, headers={"Retry-After": "1"})
                 if fake.mode == "401":
-                    return self.answer(401)
+                    return self.answer(401, b'{"error":"Invalid API key"}')
+                if fake.mode == "400":
+                    reason = "1 event is not valid, so none were accepted. First: events[0].data.timestamp is required"
+                    return self.answer(400, json.dumps({"error": reason}).encode())
+                if fake.mode == "400-long":
+                    return self.answer(400, json.dumps({"error": "x" * 2000}).encode())
+                if fake.mode == "403-text":
+                    return self.answer(403, b"Forbidden")
                 if fake.mode == "small" and count > 4:
                     return self.answer(413)
                 if fake.mode == "slow":
@@ -206,12 +213,40 @@ class ClientTest(unittest.TestCase):
         self.server.mode = "401"
         tl = self.client()
         tl.trace("rejected").end()
-        with self.assertLogs("tracelens", "ERROR"):
+        with self.assertLogs("tracelens", "ERROR") as logs:
             tl.flush()
+        self.assertEqual(logs.records[0].getMessage(), "Server rejected 1 events (HTTP 401): Invalid API key")
         self.server.mode = "ok"
         tl.trace("after").end()
         tl.flush()
         self.assertEqual([t["name"] for t in self.server.traces()], ["after"])
+
+    def test_logs_why_the_server_refused_a_batch(self):
+        self.server.mode = "400"
+        tl = self.client()
+        tl.trace("bad").end()
+        with self.assertLogs("tracelens", "ERROR") as logs:
+            tl.flush()
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "Server rejected 1 events (HTTP 400): 1 event is not valid, so none were accepted."
+            " First: events[0].data.timestamp is required",
+        )
+        # Not sent again: it would fail the same way
+        tl.flush()
+        self.assertEqual(self.server.requests, [("400", 1)])
+
+    def test_cuts_a_long_reason_and_handles_an_answer_without_one(self):
+        tl = self.client()
+        for mode, expected in [
+            ("400-long", "Server rejected 1 events (HTTP 400): " + "x" * 500),
+            ("403-text", "Server rejected 1 events (HTTP 403)"),
+        ]:
+            self.server.mode = mode
+            tl.trace(mode).end()
+            with self.assertLogs("tracelens", "ERROR") as logs:
+                tl.flush()
+            self.assertEqual(logs.records[0].getMessage(), expected)
 
     def test_keeps_traces_while_the_server_is_down(self):
         self.server.stop()

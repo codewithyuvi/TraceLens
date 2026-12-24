@@ -52,6 +52,15 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def _server_reason(err: urllib.error.HTTPError) -> str:
+    """The "error" message in the server's JSON answer, if it sent one."""
+    try:
+        error = json.loads(err.read().decode("utf-8")).get("error")
+        return error[:500] if isinstance(error, str) else ""
+    except Exception:
+        return ""
+
+
 def _plain(value: Any) -> Any:
     """Makes a value safe to send as JSON, such as the OpenAI library's response objects."""
 
@@ -451,8 +460,9 @@ class TraceLens:
                 except ValueError:
                     retry_after = 0.0
                 return {"reason": "server busy" if status == 429 else f"HTTP {status}", "retry_after": retry_after}
-            # Such as a wrong API key
-            logger.error("Server rejected %d events (HTTP %d)", len(batch), status)
+            # Such as a wrong API key, or an event the server found invalid. Its answer says why.
+            reason = _server_reason(err)
+            logger.error("Server rejected %d events (HTTP %d)%s", len(batch), status, f": {reason}" if reason else "")
             return "rejected"
         except Exception as err:
             # Never crash the app on network errors

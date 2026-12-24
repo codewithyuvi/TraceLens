@@ -60,6 +60,9 @@ jobs:
       - name: Build the JavaScript SDK
         run: npm run build -w packages/sdk
 
+      - name: JavaScript SDK tests
+        run: npm test -w packages/sdk
+
       - name: Ingest API tests
         run: npm test -w apps/ingest-api
 

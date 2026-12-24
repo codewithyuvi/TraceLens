@@ -282,8 +282,9 @@ export class ObservabilityClient {
                 retryAfterMs: seconds > 0 ? seconds * 1000 : undefined,
             };
         }
-        // Such as a wrong API key
-        console.error(`[tracelens] Server rejected ${batch.length} events (HTTP ${res.status})`);
+        // Such as a wrong API key, or an event the server found invalid. Its answer says why.
+        const reason = await serverReason(res);
+        console.error(`[tracelens] Server rejected ${batch.length} events (HTTP ${res.status})${reason ? `: ${reason}` : ''}`);
         return 'rejected';
     }
 
@@ -304,6 +305,16 @@ export class ObservabilityClient {
         if (unsent > 0) {
             console.error(`[tracelens] ${unsent} events were not sent before shutdown`);
         }
+    }
+}
+
+// The "error" message in the server's JSON answer, if it sent one
+async function serverReason(res: Response): Promise<string> {
+    try {
+        const body = (await res.json()) as { error?: unknown };
+        return typeof body?.error === 'string' ? body.error.slice(0, 500) : '';
+    } catch {
+        return '';
     }
 }
 

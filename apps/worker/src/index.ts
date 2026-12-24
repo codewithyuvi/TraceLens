@@ -6,6 +6,7 @@ import {
     type ObservationRow,
 } from './clickhouse';
 import { startRetention } from './retention';
+import { ensureSchema } from './schema';
 
 const brokers = (process.env.KAFKA_BROKERS || '127.0.0.1:9092').split(',');
 const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
@@ -17,9 +18,11 @@ const kafka = new Kafka({
 
 const consumer = kafka.consumer({ groupId: 'llm-obs-worker-group' });
 
-// Convert ISO timestamp to ClickHouse DateTime64(3) format
-function toCHTime(iso?: string): string {
-    const d = iso ? new Date(iso) : new Date();
+// Convert ISO timestamp to ClickHouse DateTime64(3) format. Without one, the time Kafka
+// received the event is used: it stays the same when the event is delivered again, so the
+// copy is still recognised as one.
+function toCHTime(iso: string | undefined, received: Date): string {
+    const d = iso ? new Date(iso) : received;
     return d.toISOString().replace('T', ' ').replace('Z', '');
 }
 
@@ -42,6 +45,7 @@ async function ensureTopic() {
 }
 
 async function start() {
+    await ensureSchema();
     await ensureTopic();
     await consumer.connect();
     await consumer.subscribe({ topic, fromBeginning: true });
@@ -55,6 +59,7 @@ async function start() {
 
             for (const message of batch.messages) {
                 if (!message.value) continue;
+                const received = new Date(Number(message.timestamp));
 
                 try {
                     const parsed = JSON.parse(message.value.toString()) as {
@@ -79,7 +84,7 @@ async function start() {
                             status: String(data.status || 'ok'),
                             total_tokens: Number(data.totalTokens || 0),
                             latency_ms: Number(data.latencyMs || 0),
-                            timestamp: toCHTime(data.timestamp),
+                            timestamp: toCHTime(data.timestamp, received),
                         });
                     } else if (kind === 'observation') {
                         observations.push({
@@ -97,8 +102,8 @@ async function start() {
                             completion_tokens: Number(data.completionTokens || 0),
                             total_tokens: Number(data.totalTokens || 0),
                             status: String(data.status || 'ok'),
-                            start_time: toCHTime(data.startTime),
-                            end_time: toCHTime(data.endTime),
+                            start_time: toCHTime(data.startTime, received),
+                            end_time: toCHTime(data.endTime, received),
                             latency_ms: Number(data.latencyMs || 0),
                         });
                     }

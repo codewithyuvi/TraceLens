@@ -16,7 +16,7 @@ export async function deleteOldTraces() {
         const old = `project_id = {project:String} AND timestamp < {cutoff:DateTime64(3, 'UTC')}`;
 
         const result = await clickhouse.query({
-            query: `SELECT count() AS count FROM traces WHERE ${old}`,
+            query: `SELECT count() AS count FROM traces FINAL WHERE ${old}`,
             query_params,
             format: 'JSONEachRow',
         });

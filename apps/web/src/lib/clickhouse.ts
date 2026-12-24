@@ -55,6 +55,10 @@ export interface TraceFilters {
 }
 
 const PAGE_SIZE = 50;
+
+// The tables can briefly hold two copies of a trace or step that arrived twice, until
+// ClickHouse merges them. FINAL makes every read see one.
+
 const CURSOR = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})_(.+)$/;
 
 // One page of traces of the given projects, newest first. `next` is null on the last page.
@@ -76,7 +80,7 @@ export async function getTraces(projectIds: string[], filters: TraceFilters = {}
     if (cursor) where.push("(timestamp, trace_id) < ({time:DateTime64(3, 'UTC')}, {id:String})");
 
     const result = await clickhouse.query({
-        query: `SELECT * FROM traces WHERE ${where.join(' AND ')}
+        query: `SELECT * FROM traces FINAL WHERE ${where.join(' AND ')}
        ORDER BY timestamp DESC, trace_id DESC LIMIT ${PAGE_SIZE + 1}`,
         query_params: {
             projects: projectIds,
@@ -107,7 +111,7 @@ const TOKEN_SUMS = `toFloat64(sum(prompt_tokens)) AS prompt_tokens,
 export async function getTokenUsage(projectIds: string[], traceIds: string[]) {
     if (projectIds.length === 0 || traceIds.length === 0) return [];
     const result = await clickhouse.query({
-        query: `SELECT trace_id, model, ${TOKEN_SUMS} FROM observations AS o
+        query: `SELECT trace_id, model, ${TOKEN_SUMS} FROM observations AS o FINAL
        WHERE project_id IN {projects:Array(String)} AND trace_id IN {traces:Array(String)}
        GROUP BY trace_id, model`,
         query_params: { projects: projectIds, traces: traceIds },
@@ -132,13 +136,13 @@ export async function getOverview(projectIds: string[], days: number, tz: string
         clickhouse.query({
             query: `SELECT ${bucket('timestamp')}, toFloat64(count()) AS requests,
          toFloat64(countIf(status != 'ok')) AS errors, sum(latency_ms) AS latency_ms
-       FROM traces WHERE project_id IN {projects:Array(String)} AND timestamp >= ${start}
+       FROM traces FINAL WHERE project_id IN {projects:Array(String)} AND timestamp >= ${start}
        GROUP BY bucket`,
             ...params,
         }),
         clickhouse.query({
             query: `SELECT ${bucket('start_time')}, model, toFloat64(count()) AS calls, ${TOKEN_SUMS}
-       FROM observations AS o
+       FROM observations AS o FINAL
        WHERE project_id IN {projects:Array(String)} AND start_time >= ${start} AND o.total_tokens > 0
        GROUP BY bucket, model`,
             ...params,
@@ -164,7 +168,7 @@ export async function deleteProjectTraces(projectId: string) {
 export async function getTraceById(projectIds: string[], traceId: string) {
     if (projectIds.length === 0) return { trace: null, observations: [] };
     const traceRes = await clickhouse.query({
-        query: `SELECT * FROM traces
+        query: `SELECT * FROM traces FINAL
        WHERE project_id IN {projects:Array(String)} AND trace_id = {id:String} LIMIT 1`,
         query_params: { projects: projectIds, id: traceId },
         format: 'JSONEachRow',
@@ -175,7 +179,7 @@ export async function getTraceById(projectIds: string[], traceId: string) {
     if (!trace) return { trace: null, observations: [] };
 
     const obsRes = await clickhouse.query({
-        query: `SELECT * FROM observations
+        query: `SELECT * FROM observations FINAL
        WHERE project_id = {project:String} AND trace_id = {id:String} ORDER BY start_time ASC`,
         query_params: { project: trace.project_id, id: traceId },
         format: 'JSONEachRow',

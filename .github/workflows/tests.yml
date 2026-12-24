@@ -63,6 +63,9 @@ jobs:
       - name: Ingest API tests
         run: npm test -w apps/ingest-api
 
+      - name: Worker tests
+        run: npm test -w apps/worker
+
       - name: Web app fast tests
         run: npm test -w apps/web
 

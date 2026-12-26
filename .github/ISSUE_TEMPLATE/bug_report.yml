@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in TraceLens doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! For a security problem, please report it privately through the Security tab instead.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Dashboard (web app)
+        - Ingest API
+        - Worker
+        - JavaScript SDK
+        - Python SDK
+        - OpenTelemetry endpoint
+        - Setup or docs
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors or logs
+      description: Paste any error messages. Remove API keys and passwords first.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "SDK 0.1.1, Node.js 22, Python 3.12, Windows 11"

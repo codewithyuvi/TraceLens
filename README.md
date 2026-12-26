@@ -210,6 +210,8 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
 | `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |
+| `KAFKA_REPLICATION_FACTOR` | Copies of each event Kafka keeps, on different brokers (1). Use 3 in production: see [docs/kafka.md](docs/kafka.md). |
+| `KAFKA_MIN_INSYNC_REPLICAS` | Copies that must be saved before Kafka confirms an event (1, or 2 with 3 copies) |
 
 ## Contributing
 

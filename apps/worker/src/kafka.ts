@@ -1,4 +1,4 @@
-import { Kafka, Partitioners, logLevel, type Producer } from 'kafkajs';
+import { Kafka, Partitioners, logLevel, type Admin, type Producer } from 'kafkajs';
 import type { DeadLetter } from './batch';
 
 export const brokers = (process.env.KAFKA_BROKERS || '127.0.0.1:9092').split(',');
@@ -34,6 +34,22 @@ export const kafka = new Kafka({ clientId: 'llm-obs-worker', brokers });
 // A client that only logs errors, for commands whose output a person reads
 export const quietKafka = () => new Kafka({ clientId: 'llm-obs-dead-letters', brokers, logLevel: logLevel.ERROR });
 
+// The topics' details once every partition has a leader. A topic just made takes a moment to
+// reach every broker, and until then Kafka answers that it does not know it.
+export async function topicsMetadata(admin: Admin, names: string[], timeoutMs = 30_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        try {
+            const { topics } = await admin.fetchTopicMetadata({ topics: names });
+            if (topics.every((t) => t.partitions.length > 0 && t.partitions.every((p) => p.leader >= 0))) return topics;
+        } catch (err) {
+            if (Date.now() > deadline) throw err;
+        }
+        if (Date.now() > deadline) throw new Error(`Kafka topics ${names.join(', ')} have no leader yet`);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+}
+
 // Creates the trace and dead-letter topics with the copies asked for, and checks existing ones
 export async function ensureTopics() {
     const { replicationFactor, minInsyncReplicas } = topicSettings();
@@ -43,8 +59,10 @@ export async function ensureTopics() {
         const existing = await admin.listTopics();
         const missing = [topic, deadLetterTopic].filter((t) => !existing.includes(t));
         if (missing.length > 0) {
+            // Not waiting for leaders here: with several brokers that check can fail while the new
+            // topic is still reaching them. topicsMetadata() below waits for it instead.
             await admin.createTopics({
-                waitForLeaders: true,
+                waitForLeaders: false,
                 topics: missing.map((t) => ({
                     topic: t,
                     numPartitions: 1,
@@ -58,8 +76,7 @@ export async function ensureTopics() {
         }
 
         // A topic made before the setting changed keeps its copies; Kafka cannot add them by itself
-        const { topics } = await admin.fetchTopicMetadata({ topics: [topic, deadLetterTopic] });
-        for (const t of topics) {
+        for (const t of await topicsMetadata(admin, [topic, deadLetterTopic])) {
             const copies = Math.min(...t.partitions.map((p) => p.replicas.length));
             if (copies < replicationFactor) {
                 console.warn(

@@ -211,6 +211,10 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
 | `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |
 
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled [`good first issue`](https://github.com/codewithyuvi/TraceLens/labels/good%20first%20issue) or [`help wanted`](https://github.com/codewithyuvi/TraceLens/labels/help%20wanted). Questions and ideas go in [Discussions](https://github.com/codewithyuvi/TraceLens/discussions).
+
 ## Not done yet
 
 TraceLens runs well locally, but it isn't ready for production yet:

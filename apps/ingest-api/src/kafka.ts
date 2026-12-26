@@ -40,6 +40,9 @@ export async function publishEvents(
 
   await producer.send({
     topic,
+    // Wait until every in-sync copy has the events before answering the SDK. Already the
+    // library's default; set so it is not lowered by accident.
+    acks: -1,
     messages,
   });
 }

@@ -6,12 +6,37 @@ export const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
 // Events the worker could not read or save wait here until they are replayed
 export const deadLetterTopic = process.env.KAFKA_DEAD_LETTER_TOPIC || `${topic}-dead-letter`;
 
+// How many copies of each event Kafka keeps, on different brokers, and how many must be saved
+// before a write is confirmed. 1 and 1 suit one broker on one machine; production uses 3 and 2,
+// so one broker can be lost without losing events.
+export function topicSettings(env: NodeJS.ProcessEnv = process.env) {
+    const whole = (name: string, fallback: number) => {
+        const raw = env[name];
+        if (raw === undefined || raw === '') return fallback;
+        const value = Number(raw);
+        if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number, 1 or more`);
+        return value;
+    };
+    const replicationFactor = whole('KAFKA_REPLICATION_FACTOR', 1);
+    const minInsyncReplicas = whole('KAFKA_MIN_INSYNC_REPLICAS', replicationFactor >= 3 ? 2 : 1);
+    if (minInsyncReplicas > replicationFactor) {
+        throw new Error('KAFKA_MIN_INSYNC_REPLICAS cannot be more than KAFKA_REPLICATION_FACTOR');
+    }
+    return { replicationFactor, minInsyncReplicas };
+}
+
+// Wait until every in-sync copy has the event before Kafka confirms it. Already the library's
+// default; set so it is not lowered by accident.
+export const ACKS_ALL = -1;
+
 export const kafka = new Kafka({ clientId: 'llm-obs-worker', brokers });
 
 // A client that only logs errors, for commands whose output a person reads
 export const quietKafka = () => new Kafka({ clientId: 'llm-obs-dead-letters', brokers, logLevel: logLevel.ERROR });
 
+// Creates the trace and dead-letter topics with the copies asked for, and checks existing ones
 export async function ensureTopics() {
+    const { replicationFactor, minInsyncReplicas } = topicSettings();
     const admin = kafka.admin();
     await admin.connect();
     try {
@@ -19,9 +44,29 @@ export async function ensureTopics() {
         const missing = [topic, deadLetterTopic].filter((t) => !existing.includes(t));
         if (missing.length > 0) {
             await admin.createTopics({
-                topics: missing.map((t) => ({ topic: t, numPartitions: 1, replicationFactor: 1 })),
+                waitForLeaders: true,
+                topics: missing.map((t) => ({
+                    topic: t,
+                    numPartitions: 1,
+                    replicationFactor,
+                    configEntries: [{ name: 'min.insync.replicas', value: String(minInsyncReplicas) }],
+                })),
             });
-            console.log(`[worker] Created Kafka topics: ${missing.join(', ')}`);
+            console.log(
+                `[worker] Created Kafka topics: ${missing.join(', ')} (${replicationFactor} copies, ${minInsyncReplicas} needed to confirm)`
+            );
+        }
+
+        // A topic made before the setting changed keeps its copies; Kafka cannot add them by itself
+        const { topics } = await admin.fetchTopicMetadata({ topics: [topic, deadLetterTopic] });
+        for (const t of topics) {
+            const copies = Math.min(...t.partitions.map((p) => p.replicas.length));
+            if (copies < replicationFactor) {
+                console.warn(
+                    `[worker] Kafka topic "${t.name}" keeps ${copies} cop${copies === 1 ? 'y' : 'ies'} of each event, not ${replicationFactor}. ` +
+                        'Add copies with kafka-reassign-partitions.sh (see docs/kafka.md).'
+                );
+            }
         }
     } finally {
         await admin.disconnect();
@@ -44,6 +89,7 @@ export async function sendDeadLetters(producer: Producer, partition: number, let
     const failedAt = new Date().toISOString();
     await producer.send({
         topic: deadLetterTopic,
+        acks: ACKS_ALL,
         messages: letters.map(({ message, stage, error }) => ({
             key: message.key,
             value: message.value,

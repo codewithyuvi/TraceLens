@@ -1,6 +1,6 @@
 import { insertTraces, insertObservations } from './clickhouse';
 import { processBatch } from './batch';
-import { kafka, brokers, topic, deadLetterTopic, ensureTopics, newProducer, sendDeadLetters } from './kafka';
+import { kafka, brokers, topic, deadLetterTopic, ensureTopics, newProducer, sendDeadLetters, topicSettings } from './kafka';
 import { startRetention } from './retention';
 import { ensureSchema } from './schema';
 
@@ -8,6 +8,7 @@ const consumer = kafka.consumer({ groupId: 'llm-obs-worker-group' });
 const producer = newProducer();
 
 async function start() {
+    topicSettings(); // Stops here with a clear message if the Kafka settings are wrong
     await ensureSchema();
     await ensureTopics();
     await producer.connect();

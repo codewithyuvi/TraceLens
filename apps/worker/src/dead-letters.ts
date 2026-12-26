@@ -8,7 +8,7 @@
 // letter is replayed once. Events replayed twice are saved once, as duplicates are dropped.
 import { randomUUID } from 'node:crypto';
 import type { KafkaMessage } from 'kafkajs';
-import { quietKafka, topic, deadLetterTopic, newProducer, HEADER } from './kafka';
+import { quietKafka, topic, deadLetterTopic, newProducer, HEADER, ACKS_ALL } from './kafka';
 
 const REPLAY_GROUP = 'llm-obs-dead-letter-replay';
 const kafka = quietKafka();
@@ -105,6 +105,7 @@ async function replay(letters: Letter[], ends: Map<number, string>) {
         for (let i = 0; i < sendable.length; i += 500) {
             await producer.send({
                 topic,
+                acks: ACKS_ALL,
                 messages: sendable.slice(i, i + 500).map(({ message: m }) => ({
                     key: m.key,
                     value: m.value,

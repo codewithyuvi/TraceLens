@@ -5,8 +5,8 @@
   "types": "./src/index.ts",
   "scripts": {
     "generate": "prisma generate",
-    "push": "node --env-file=../../.env ../../node_modules/prisma/build/index.js db push",
-    "migrate": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate dev",
+    "migrate": "node --env-file=../../.env --import tsx scripts/migrate.ts",
+    "new-migration": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate dev --name",
     "studio": "node --env-file=../../.env ../../node_modules/prisma/build/index.js studio",
     "test": "node --import tsx --test src/*.test.ts"
   },

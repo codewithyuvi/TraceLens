@@ -3,7 +3,9 @@
 # storage and curl to ClickHouse, which writes its own backup straight to the storage.
 FROM postgres:16-alpine
 
-RUN apk add --no-cache rclone curl
+# rclone takes its settings from the environment; an empty file stops it asking for one
+RUN apk add --no-cache rclone curl \
+    && mkdir -p /root/.config/rclone && touch /root/.config/rclone/rclone.conf
 
 COPY backup.sh restore.sh entrypoint.sh lib.sh /usr/local/bin/tracelens-backup/
 # Files checked out on Windows can have CRLF line endings, which sh cannot run

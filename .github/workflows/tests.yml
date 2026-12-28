@@ -67,6 +67,9 @@ jobs:
       - name: JavaScript SDK tests
         run: npm test -w packages/sdk
 
+      - name: Database package tests
+        run: npm test -w packages/db
+
       - name: Ingest API tests
         run: npm test -w apps/ingest-api
 

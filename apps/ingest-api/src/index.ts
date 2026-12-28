@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { hashApiKey, prisma } from '@llm-obs/db';
+import { checkSecrets, hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
 import { connectRedis, redisState } from './redis';
@@ -196,6 +196,7 @@ app.post(
 );
 
 async function start() {
+    checkSecrets('ingest-api'); // Stops here in production if a database password is a default
     await connectKafka();
     app.listen(PORT, () => {
         console.log(`[ingest-api] Listening on http://localhost:${PORT}`);

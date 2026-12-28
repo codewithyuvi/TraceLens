@@ -16,6 +16,7 @@
     "eval:ci": "node scripts/ci-eval.mjs",
     "projects:claim": "node --env-file=.env scripts/claim-projects.mjs",
     "kafka:failover-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/failover-test.ts",
-    "kafka:partitions-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/partitions-test.ts"
+    "kafka:partitions-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/partitions-test.ts",
+    "backup:restore-test": "node --import tsx infra/backup/restore-test.ts"
   }
 }

@@ -7,7 +7,8 @@
     "build": "tsc",
     "start": "node --env-file=../../.env dist/index.js",
     "test": "node --import tsx --test src/*.test.ts",
-    "dead-letters": "node --env-file=../../.env --disable-warning=TimeoutNegativeWarning --import tsx src/dead-letters.ts"
+    "dead-letters": "node --env-file=../../.env --disable-warning=TimeoutNegativeWarning --import tsx src/dead-letters.ts",
+    "migrate": "node --env-file=../../.env --import tsx src/migrate-command.ts"
   },
   "dependencies": {
     "@clickhouse/client": "^1.11.1",

@@ -1,11 +1,11 @@
-import { clickhouse } from './clickhouse';
+import type { ClickHouseClient } from '@clickhouse/client';
 
 // The same event can arrive twice: an SDK sends a batch again when it got no answer to the
 // first try, and the worker saves a batch again when it restarts before Kafka records it as
 // done. ReplacingMergeTree keeps one row per sort key, so a copy is dropped when ClickHouse
 // merges the table, and readers use FINAL to see one row before that.
-// Keep these in step with infra/clickhouse/init.sql, which creates them on a new install.
-const TABLES: Record<'traces' | 'observations', { columns: string; engine: string }> = {
+// Migration 1 (migrations.ts) creates them. Change them only through a new migration.
+export const TABLES: Record<'traces' | 'observations', { columns: string; engine: string }> = {
     traces: {
         columns: `
     trace_id      String,
@@ -52,10 +52,10 @@ ORDER BY (project_id, trace_id, start_time, span_id)`,
     },
 };
 
-const createTable = (name: string, table: (typeof TABLES)['traces']) =>
+const createTable = (clickhouse: ClickHouseClient, name: string, table: (typeof TABLES)['traces']) =>
     clickhouse.command({ query: `CREATE TABLE IF NOT EXISTS ${name} (${table.columns}\n)\nENGINE = ${table.engine}` });
 
-async function engineOf(name: string) {
+async function engineOf(clickhouse: ClickHouseClient, name: string) {
     const result = await clickhouse.query({
         query: 'SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = {name:String}',
         query_params: { name },
@@ -66,12 +66,12 @@ async function engineOf(name: string) {
 
 // Creates the tables, and moves tables made before duplicates were removed to the new
 // engine, keeping their rows. Runs before the worker reads from Kafka, so nothing is
-// written to a table while it moves. Run one worker the first time.
-export async function ensureSchema() {
+// written to a table while it moves.
+export async function ensureTables(clickhouse: ClickHouseClient) {
     for (const [name, table] of Object.entries(TABLES)) {
-        const engine = await engineOf(name);
+        const engine = await engineOf(clickhouse, name);
         if (engine === null) {
-            await createTable(name, table);
+            await createTable(clickhouse, name, table);
             console.log(`[worker] Created ClickHouse table "${name}"`);
             continue;
         }
@@ -85,7 +85,7 @@ export async function ensureSchema() {
             .join(', ');
         const started = Date.now();
         await clickhouse.command({ query: `DROP TABLE IF EXISTS ${moving}` }); // Left by a move that stopped
-        await createTable(moving, table);
+        await createTable(clickhouse, moving, table);
         await clickhouse.command({ query: `INSERT INTO ${moving} (${columns}) SELECT ${columns} FROM ${name}` });
         await clickhouse.command({ query: `EXCHANGE TABLES ${name} AND ${moving}` });
         await clickhouse.command({ query: `DROP TABLE ${moving}` });

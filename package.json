@@ -18,5 +18,10 @@
     "kafka:failover-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/failover-test.ts",
     "kafka:partitions-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/partitions-test.ts",
     "backup:restore-test": "node --import tsx infra/backup/restore-test.ts"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "deepmerge-ts": "8.0.2",
+    "postcss": "8.5.35"
   }
 }

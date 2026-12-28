@@ -27,7 +27,7 @@ It works like [Langfuse](https://langfuse.com): you add a small SDK to your app,
 - **Evals:** run a prompt version against a dataset of questions and expected answers. An AI judge scores each answer, using your own OpenAI or Gemini key. Compare versions side by side, and add a rule for how each answer should be judged.
 - **Data retention:** choose how long each project keeps its traces.
 - **Any language:** SDKs for JavaScript and Python, and an OpenTelemetry endpoint for everything else.
-- **Accounts:** email and password login, with a password reset by email and an email check after sign-up. Each account sees only its own projects, and API keys are stored as hashes and can be revoked.
+- **Accounts:** email and password login, with a password reset by email and an email check after sign-up. In production only invited people can sign up, or people at email domains you allow. Each account sees only its own projects, and API keys are stored as hashes and can be revoked.
 
 ## How it works
 
@@ -86,7 +86,7 @@ You need Node.js 22 or later, and Docker.
 
    Emails the app sends, such as the email check after sign-up and password resets, go to Mailpit on your computer, not to real inboxes. Read them at http://localhost:8025.
 
-Once your account exists, you can set `ALLOW_SIGNUP="false"` in `.env` so nobody else can sign up.
+In development anyone can sign up. In production only invited people can, unless you change that: see [docs/accounts.md](docs/accounts.md), which also shows how to make the first account.
 
 ## Send your first trace
 
@@ -197,6 +197,7 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run infra:down` | Stops Postgres, ClickHouse, Kafka, Redis and Mailpit. Data is kept. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
+| `npm run accounts:invite -- you@example.com` | Invites someone to make an account, for example the first one on a new server. Prints the link and emails it. |
 | `npm run encryption:rotate` | Re-encrypts saved OpenAI and Gemini keys after `ENCRYPTION_KEY` changes ([how](docs/passwords.md#change-encryption_key)) |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
 | `npm run dead-letters -w apps/worker` | Lists the events the worker could not read or save, and why |
@@ -209,7 +210,8 @@ All settings are in `.env`. `.env.example` lists them with notes.
 
 | Setting | What it does |
 |---|---|
-| `ALLOW_SIGNUP` | `"false"` stops new accounts being made |
+| `ALLOW_SIGNUP` | Who can make an account: `"true"` anyone, `"false"` only invited people. Empty: anyone in development, only invited people in production. See [docs/accounts.md](docs/accounts.md). |
+| `SIGNUP_DOMAINS` | Email domains whose people can sign up without an invite, after confirming their email, for example `"acme.com"` |
 | `INGEST_RATE_LIMIT` | Requests a minute the ingest API takes from one project (1200) |
 | `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
 | `APP_URL` | The address people open the web app at. Links in emails point here. |

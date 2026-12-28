@@ -16,6 +16,7 @@ model User {
   createdAt       DateTime      @default(now())
   sessions        Session[]
   emailTokens     EmailToken[]
+  invitesSent     Invite[]
   projects        Project[]
   modelPrices     ModelPrice[]
   providerKeys    ProviderKey[]
@@ -40,6 +41,21 @@ model EmailToken {
   createdAt DateTime  @default(now())
 
   @@index([userId, purpose])
+}
+
+// A link that lets one email address create an account while sign-up is closed
+model Invite {
+  id          String    @id // SHA-256 of the code in the link, never the code itself
+  email       String
+  // Who sent it; null for invites from the command line and for confirming an allowed domain
+  invitedById String?
+  invitedBy   User?     @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+  @@index([invitedById])
 }
 
 model Project {

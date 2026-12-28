@@ -120,9 +120,12 @@ export async function readCredentials(req: Request) {
     const body = (await req.json().catch(() => null)) as {
         email?: unknown;
         password?: unknown;
+        invite?: unknown;
     } | null;
     return {
         email: typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '',
         password: typeof body?.password === 'string' ? body.password : '',
+        // The code from an invite link, when signing up with one
+        invite: typeof body?.invite === 'string' ? body.invite : '',
     };
 }

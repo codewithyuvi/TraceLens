@@ -103,6 +103,12 @@ Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `chore`. Add t
 - Write comments that explain why, in plain words.
 - Never commit secrets. `.env` is ignored by Git; put new settings in `.env.example` with a note.
 
+### Packages
+
+- CI fails if `npm audit` finds a high or critical vulnerability. Run `npm audit --audit-level=high` before you push.
+- `overrides` in the root `package.json` replaces packages that Prisma 6 and Next.js 15 pin to versions with known vulnerabilities: `effect` and `deepmerge-ts` (used by Prisma's config loader) and `postcss` (used by Next.js). Remove them after upgrading to Prisma 7 and Next.js 16, which no longer need them.
+- If npm doesn't apply a changed override, rebuild the lock file: delete `node_modules` and `package-lock.json`, then run `npm install`.
+
 ## Reporting a bug
 
 Open an issue with the bug template. Say what you did, what you expected and what happened, plus your versions.

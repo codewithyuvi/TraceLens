@@ -117,8 +117,8 @@ jobs:
           # The tests make accounts freely; in production sign-up is closed unless ALLOW_SIGNUP says otherwise
           ALLOW_SIGNUP=true nohup npm run start -w apps/web > web.log 2>&1 &
           for i in $(seq 1 60); do
-            if curl -sf http://localhost:4000/health >/dev/null && curl -sf http://localhost:3002/login >/dev/null \
-              && grep -q "Consumer has joined the group" worker.log; then
+            if curl -sf http://localhost:4000/health >/dev/null && curl -sf http://localhost:3002/api/health >/dev/null \
+              && curl -sf http://localhost:4001/health >/dev/null; then
               echo "Ready"; exit 0
             fi
             sleep 2

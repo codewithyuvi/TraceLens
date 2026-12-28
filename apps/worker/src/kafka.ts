@@ -9,6 +9,8 @@ export const deadLetterTopic = process.env.KAFKA_DEAD_LETTER_TOPIC || `${topic}-
 // How many copies of each event Kafka keeps, on different brokers, and how many must be saved
 // before a write is confirmed. 1 and 1 suit one broker on one machine; production uses 3 and 2,
 // so one broker can be lost without losing events.
+// Partitions are the trace topic's lanes: each is read by one worker at a time, so the number of
+// partitions is how many workers can share the work.
 export function topicSettings(env: NodeJS.ProcessEnv = process.env) {
     const whole = (name: string, fallback: number) => {
         const raw = env[name];
@@ -22,7 +24,8 @@ export function topicSettings(env: NodeJS.ProcessEnv = process.env) {
     if (minInsyncReplicas > replicationFactor) {
         throw new Error('KAFKA_MIN_INSYNC_REPLICAS cannot be more than KAFKA_REPLICATION_FACTOR');
     }
-    return { replicationFactor, minInsyncReplicas };
+    const partitions = whole('KAFKA_PARTITIONS', 6);
+    return { replicationFactor, minInsyncReplicas, partitions };
 }
 
 // Wait until every in-sync copy has the event before Kafka confirms it. Already the library's
@@ -52,7 +55,7 @@ export async function topicsMetadata(admin: Admin, names: string[], timeoutMs = 
 
 // Creates the trace and dead-letter topics with the copies asked for, and checks existing ones
 export async function ensureTopics() {
-    const { replicationFactor, minInsyncReplicas } = topicSettings();
+    const { replicationFactor, minInsyncReplicas, partitions } = topicSettings();
     const admin = kafka.admin();
     await admin.connect();
     try {
@@ -65,18 +68,27 @@ export async function ensureTopics() {
                 waitForLeaders: false,
                 topics: missing.map((t) => ({
                     topic: t,
-                    numPartitions: 1,
+                    // Dead letters are few, and are read back by one replay command
+                    numPartitions: t === topic ? partitions : 1,
                     replicationFactor,
                     configEntries: [{ name: 'min.insync.replicas', value: String(minInsyncReplicas) }],
                 })),
             });
             console.log(
-                `[worker] Created Kafka topics: ${missing.join(', ')} (${replicationFactor} copies, ${minInsyncReplicas} needed to confirm)`
+                `[worker] Created Kafka topics: ${missing.join(', ')} (${replicationFactor} copies, ${minInsyncReplicas} needed to confirm; ` +
+                    `${partitions} partitions for "${topic}")`
             );
         }
 
-        // A topic made before the setting changed keeps its copies; Kafka cannot add them by itself
+        // A topic made before a setting changed keeps its copies and partitions. Kafka cannot add
+        // copies by itself, and partitions are left for a person to add: see docs/kafka.md.
         for (const t of await topicsMetadata(admin, [topic, deadLetterTopic])) {
+            if (t.name === topic && t.partitions.length < partitions) {
+                console.warn(
+                    `[worker] Kafka topic "${t.name}" has ${t.partitions.length} partition${t.partitions.length === 1 ? '' : 's'}, not ${partitions}, ` +
+                        `so at most ${t.partitions.length} worker${t.partitions.length === 1 ? '' : 's'} can read it. Add partitions as docs/kafka.md shows.`
+                );
+            }
             const copies = Math.min(...t.partitions.map((p) => p.replicas.length));
             if (copies < replicationFactor) {
                 console.warn(

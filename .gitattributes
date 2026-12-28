@@ -1,2 +1,5 @@
 # Shell scripts run inside Linux containers, which cannot run CRLF line endings
 *.sh text eol=lf
+# Prisma fingerprints each migration.sql: keep the same line endings on every computer
+*.sql text eol=lf
+migration_lock.toml text eol=lf

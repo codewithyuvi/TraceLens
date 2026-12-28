@@ -1,4 +1,4 @@
-import { Kafka, Partitioners } from "kafkajs";
+import { Kafka, logLevel, Partitioners } from "kafkajs";
 
 const brokers = (process.env.KAFKA_BROKERS || "localhost:9092").split(",");
 const topic = process.env.KAFKA_TRACE_TOPIC || "llm-traces";
@@ -12,6 +12,31 @@ const kafka = new Kafka({
 // replays dead letters, so a trace's events always land on the same partition
 const producer = kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
 let isConnected = false;
+
+// For /health: its own client that gives up at once, so a check is quick and a stopped broker
+// does not fill the log
+const healthAdmin = new Kafka({
+  clientId: "llm-obs-ingest-api-health",
+  brokers,
+  retry: { retries: 0 },
+  connectionTimeout: 1500,
+  requestTimeout: 1500,
+  logLevel: logLevel.NOTHING,
+}).admin();
+let healthConnected: Promise<void> | null = null;
+
+export async function kafkaAnswers() {
+  healthConnected ??= healthAdmin.connect();
+  try {
+    await healthConnected;
+    await healthAdmin.describeCluster();
+  } catch (err) {
+    // Start afresh next time, once the broker is back
+    healthConnected = null;
+    await healthAdmin.disconnect().catch(() => {});
+    throw err;
+  }
+}
 
 // Connect the Kafka producer once and reuse it
 export async function connectKafka() {

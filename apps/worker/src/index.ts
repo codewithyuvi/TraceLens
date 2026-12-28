@@ -3,13 +3,16 @@ import { processBatch } from './batch';
 import { kafka, brokers, topic, deadLetterTopic, ensureTopics, newProducer, sendDeadLetters, topicSettings } from './kafka';
 import { startRetention } from './retention';
 import { migrateClickHouse } from './migrate';
+import { startHealthServer } from './health';
 import { checkSecrets } from '@llm-obs/db';
 
-const consumer = kafka.consumer({ groupId: 'llm-obs-worker-group' });
+// Workers in the same group share the partitions; a separate group reads every event again
+const consumer = kafka.consumer({ groupId: process.env.KAFKA_CONSUMER_GROUP || 'llm-obs-worker-group' });
 const producer = newProducer();
 
 async function start() {
     checkSecrets('worker'); // Stops here in production if a database password is a default
+    startHealthServer(consumer); // Answers 503 until the worker is reading from Kafka
     topicSettings(); // Stops here with a clear message if the Kafka settings are wrong
     await migrateClickHouse(); // Run one worker the first time a migration moves a table
     await ensureTopics();

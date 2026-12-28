@@ -51,6 +51,10 @@ jobs:
           npm ci
           npm run db:generate
 
+      # Fails on any high or critical vulnerability in the installed packages
+      - name: Check packages for known vulnerabilities
+        run: npm audit --audit-level=high
+
       # ---------- Tests that need nothing running ----------
 
       - name: Python SDK tests

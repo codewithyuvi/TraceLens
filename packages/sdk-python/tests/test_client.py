@@ -256,6 +256,8 @@ class ClientTest(unittest.TestCase):
             self.assertTrue(wait_for(lambda: tl._failures > 0))
             self.server.start()
             self.assertTrue(wait_for(lambda: self.server.traces(), timeout=15))
+            # The server has the traces before the client reads its answer and logs "works again"
+            self.assertTrue(wait_for(lambda: tl._failures == 0, timeout=5))
         self.assertTrue(any("server not reachable" in m for m in logs.output))
         self.assertTrue(any("works again" in m for m in logs.output))
 

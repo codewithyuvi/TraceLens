@@ -135,7 +135,9 @@ test('reads login details safely', async () => {
     assert.deepEqual(await read('{"email":"  Me@Example.COM ","password":" p "}'), {
         email: 'me@example.com',
         password: ' p ',
+        invite: '',
     });
-    assert.deepEqual(await read('not json'), { email: '', password: '' });
-    assert.deepEqual(await read('{"email":5,"password":["x"]}'), { email: '', password: '' });
+    assert.deepEqual(await read('{"email":"a@b.c","password":"p","invite":"abc_-1"}'), { email: 'a@b.c', password: 'p', invite: 'abc_-1' });
+    assert.deepEqual(await read('not json'), { email: '', password: '', invite: '' });
+    assert.deepEqual(await read('{"email":5,"password":["x"],"invite":{}}'), { email: '', password: '', invite: '' });
 });

@@ -61,6 +61,8 @@ export function useTestAccounts() {
     });
     after(async () => {
         await deleteAccounts({ id: { in: created } });
+        // Invites to test addresses, including ones nobody used
+        await prisma.invite.deleteMany({ where: { email: { startsWith: 'test-', endsWith: '@example.test' } } });
         await deleteEmails();
         await prisma.$disconnect();
         await clickhouse.close();
@@ -69,10 +71,11 @@ export function useTestAccounts() {
 
 export const randomEmail = () => `test-${crypto.randomBytes(8).toString('hex')}@example.test`;
 
-export function client() {
+// Calls a web app, keeping its session cookie between calls. Another server can be given.
+export function client(base = WEB) {
     let cookie = '';
     return async (method: string, path: string, body?: unknown) => {
-        const res = await fetch(WEB + path, {
+        const res = await fetch(base + path, {
             method,
             headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
             body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),

@@ -1,10 +1,12 @@
-# TraceLens on one server: Postgres, ClickHouse, Kafka, Redis, and the ingest API, worker and web app.
+# TraceLens on one server: Postgres, ClickHouse, Kafka, Redis, the ingest API, worker and web app,
+# and Caddy for HTTPS.
 #
 #   cp .env.example .env     # then set the values docs/deploy.md lists
 #   docker compose -f docker-compose.prod.yml up -d --build
 #
-# The databases, Kafka and Redis are reachable only from the other containers. The ingest API
-# (port 4000) and the web app (port 3000) are published; put HTTPS in front of them (docs/deploy.md).
+# Only Caddy is reachable from outside, on ports 80 and 443. It serves the web app and the ingest
+# API at https://TRACELENS_DOMAIN. The databases, Kafka and Redis sit on a private network with
+# no way in from outside and no way out to the internet.
 
 name: tracelens
 
@@ -34,6 +36,7 @@ services:
       POSTGRES_DB: llm_obs
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d llm_obs"]
       interval: 5s
@@ -54,6 +57,7 @@ services:
         hard: 262144
     volumes:
       - clickhouse_data:/var/lib/clickhouse
+    networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
       interval: 5s
@@ -78,6 +82,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
     volumes:
       - kafka_data:/var/lib/kafka/data
+    networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
       interval: 10s
@@ -89,6 +94,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [private]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -104,6 +110,7 @@ services:
     image: tracelens-worker:local
     command: ["node", "migrate-all.js"]
     restart: "no"
+    networks: [private]
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,12 +132,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    ports:
-      - "${TRACELENS_INGEST_PORT:-4000}:4000"
+    # Reached through Caddy, on the edge network
+    networks: [private, edge]
     environment:
       <<: *kafka
       DATABASE_URL: *database-url
       INGEST_PORT: 4000
+      # Caddy is the one proxy in front, so the client's address comes from it
+      TRUST_PROXY: 1
       REDIS_URL: redis://redis:6379
       INGEST_RATE_LIMIT: ${INGEST_RATE_LIMIT:-1200}
       INGEST_IP_RATE_LIMIT: ${INGEST_IP_RATE_LIMIT:-2400}
@@ -147,6 +156,7 @@ services:
     image: tracelens-worker:local
     pull_policy: never
     restart: unless-stopped
+    networks: [private]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -172,12 +182,12 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    ports:
-      - "${TRACELENS_WEB_PORT:-3000}:3000"
+    # Reached through Caddy. The edge network also lets it call OpenAI and Gemini, and send email.
+    networks: [private, edge]
     environment:
       <<: *clickhouse
       DATABASE_URL: *database-url
-      APP_URL: ${APP_URL:?Set APP_URL in .env to the address people open TraceLens at}
+      APP_URL: ${APP_URL:-https://${TRACELENS_DOMAIN}}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       ENCRYPTION_KEY_OLD: ${ENCRYPTION_KEY_OLD:-}
       SMTP_URL: ${SMTP_URL:-}
@@ -189,6 +199,33 @@ services:
       interval: 10s
       timeout: 5s
       start_period: 20s
+      retries: 3
+
+  # HTTPS in front of the web app and the ingest API, and the only service reachable from outside.
+  # Its certificates are kept in caddy_data, so restarts don't ask Let's Encrypt for new ones.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+      ingest-api:
+        condition: service_healthy
+    ports:
+      - "${TRACELENS_HTTP_PORT:-80}:80"
+      - "${TRACELENS_HTTPS_PORT:-443}:443"
+      - "${TRACELENS_HTTPS_PORT:-443}:443/udp"
+    environment:
+      TRACELENS_DOMAIN: ${TRACELENS_DOMAIN:?Set TRACELENS_DOMAIN in .env to the domain TraceLens is served at}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
       retries: 3
 
   # Backs up Postgres and ClickHouse to S3-compatible storage on a schedule. Off unless asked for:
@@ -217,8 +254,19 @@ services:
       BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       BACKUP_HEALTHCHECK_URL: ${BACKUP_HEALTHCHECK_URL:-}
+    # The edge network lets it reach the backup storage
+    networks: [private, edge]
+
+networks:
+  # The databases, Kafka, Redis and the apps: no way in from outside, and no way out
+  private:
+    internal: true
+  # Caddy, and the services that need the internet or must be reached by Caddy
+  edge:
 
 volumes:
   postgres_data:
   clickhouse_data:
   kafka_data:
+  caddy_data:
+  caddy_config:

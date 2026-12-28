@@ -3,3 +3,5 @@
 # Prisma fingerprints each migration.sql: keep the same line endings on every computer
 *.sql text eol=lf
 migration_lock.toml text eol=lf
+# Mounted from the checkout into the Caddy container
+Caddyfile text eol=lf

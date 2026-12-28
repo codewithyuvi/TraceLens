@@ -34,7 +34,7 @@ You need Node.js 22 or later, Docker, and Python 3.9 or later for the Python SDK
 ```bash
 npm install
 cp .env.example .env          # then fill in the passwords and ENCRYPTION_KEY
-npm run infra:up              # Postgres, ClickHouse and Kafka
+npm run infra:up              # Postgres, ClickHouse, Kafka, Redis and Mailpit
 npm run db:generate
 npm run db:push
 ```

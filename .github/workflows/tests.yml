@@ -154,6 +154,10 @@ jobs:
       - name: Install packages
         run: npm ci
 
+      # The migrations use the Prisma client to look at the database first
+      - name: Generate the Prisma client
+        run: npm run db:generate
+
       # Backs up throwaway databases to storage standing in for S3, wipes them, restores, and
       # checks every row came back
       - name: Restore a backup into a fresh setup

@@ -92,13 +92,13 @@ In development anyone can sign up. In production only invited people can, unless
 
 ## Deploy
 
-To run TraceLens on a server, one command builds the three apps and starts them with Postgres, ClickHouse, Kafka and Redis in Docker:
+To run TraceLens on a server, one command builds the three apps and starts them in Docker with Postgres, ClickHouse, Kafka and Redis, behind Caddy for HTTPS:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Set the passwords, `ENCRYPTION_KEY` and `APP_URL` in `.env` first. [docs/deploy.md](docs/deploy.md) walks through it, including the first account, HTTPS and updates.
+Set your domain (`TRACELENS_DOMAIN`), the passwords and `ENCRYPTION_KEY` in `.env` first. Caddy gets the HTTPS certificate on its own, and only it can be reached from outside. [docs/deploy.md](docs/deploy.md) walks through it, including the first account and updates.
 
 ## Send your first trace
 
@@ -228,7 +228,9 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `SIGNUP_DOMAINS` | Email domains whose people can sign up without an invite, after confirming their email, for example `"acme.com"` |
 | `INGEST_RATE_LIMIT` | Requests a minute the ingest API takes from one project (1200) |
 | `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
+| `TRUST_PROXY` | How many proxies are in front of the ingest API, so the IP limit counts each client's own address. Empty when clients reach it directly; the production Compose file sets 1 for Caddy. |
 | `APP_URL` | The address people open the web app at. Links in emails point here. |
+| `TRACELENS_DOMAIN` | Only for `docker-compose.prod.yml`: the domain TraceLens is served at over HTTPS. See [docs/deploy.md](docs/deploy.md). |
 | `SMTP_URL`, `EMAIL_FROM` | How the web app sends email, from any email provider: `smtp://user:password@host:port`. Locally, Mailpit. |
 | `REDIS_URL` | Where the rate-limit counts are kept, shared by every ingest server. Empty: each server counts on its own. |
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
@@ -260,9 +262,3 @@ Each check gives up after 2 seconds, so a stuck database can't make the health c
 ## Contributing
 
 Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled [`good first issue`](https://github.com/codewithyuvi/TraceLens/labels/good%20first%20issue) or [`help wanted`](https://github.com/codewithyuvi/TraceLens/labels/help%20wanted). Questions and ideas go in [Discussions](https://github.com/codewithyuvi/TraceLens/discussions).
-
-## Not done yet
-
-One thing is still missing for production:
-
-- The production Compose file serves plain HTTP, so for now put HTTPS in front of it yourself: see [docs/deploy.md](docs/deploy.md#https).

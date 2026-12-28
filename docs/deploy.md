@@ -1,13 +1,14 @@
 # Deploy TraceLens on one server
 
-`docker-compose.prod.yml` runs all of TraceLens on one server: Postgres, ClickHouse, Kafka and Redis, the ingest API, the worker and the web app. Each app is built into a small image from its Dockerfile in `apps/`.
+`docker-compose.prod.yml` runs all of TraceLens on one server: Postgres, ClickHouse, Kafka and Redis, the ingest API, the worker and the web app, with Caddy in front for HTTPS. Each app is built into a small image from its Dockerfile in `apps/`.
 
 ## What you need
 
 - A Linux server with Docker and Docker Compose v2 (`docker compose version`).
 - At least 4 GB of memory and 2 CPUs. ClickHouse and Kafka use most of it, and building the web app needs about 2 GB.
 - At least 10 GB of free disk. Building the images takes about 5 GB, and your data grows from there.
-- Ports 3000 (web app) and 4000 (ingest API) open, or HTTPS in front of them (see [HTTPS](#https)).
+- A domain name, such as `tracelens.example.com`, whose DNS points at the server (an `A` record with the server's IP address).
+- Ports 80 and 443 open to the internet. Caddy needs them to get the HTTPS certificate.
 
 ## Start it
 
@@ -26,10 +27,11 @@
 
    | Setting | What to put |
    |---|---|
+   | `TRACELENS_DOMAIN` | Your domain, without `https://`: `tracelens.example.com` |
+   | `APP_URL` | Leave it empty: it becomes `https://` and your domain. Links in emails point here. |
    | `POSTGRES_PASSWORD` | A long random password: `openssl rand -hex 16` |
    | `CLICKHOUSE_PASSWORD` | Another one: `openssl rand -hex 16` |
    | `ENCRYPTION_KEY` | 64 hex characters: `openssl rand -hex 32` |
-   | `APP_URL` | The address people open TraceLens at, for example `https://tracelens.example.com`. Links in emails point here. |
    | `SMTP_URL`, `EMAIL_FROM` | Your email provider, so TraceLens can send invites and password resets. Without them, invite links are only printed. |
 
    Use letters and numbers in the passwords: they go inside a database address, where characters such as `@` and `/` break it. The apps refuse to start with a default or short password. The Compose file builds `DATABASE_URL` itself, so you can leave that line as it is.
@@ -45,6 +47,7 @@
    1. Postgres, ClickHouse, Kafka and Redis.
    2. `migrate` creates the tables, then stops.
    3. The worker creates the Kafka topics, then the ingest API and the web app start.
+   4. Caddy gets a certificate for your domain from Let's Encrypt and starts serving `https://` your domain.
 
 4. Check that everything is healthy:
 
@@ -66,21 +69,27 @@
 
    Open the link it prints, choose a password, then create a project on the **API keys** page. To let people sign up without an invite, see [accounts.md](accounts.md).
 
-6. Point your apps at the ingest API, for example `http://your-server:4000` (or its HTTPS address) as the SDK's `baseUrl`.
+6. Point your apps at TraceLens: the SDK's `baseUrl` is `https://` and your domain. The ingest API answers there under `/v1/`, beside the web app.
 
-The databases, Kafka and Redis are reachable only from the other containers, not from outside the server. Their data is kept in Docker volumes, so it survives restarts and updates.
+## What is reachable
 
-## HTTPS
+- **From the internet:** only Caddy, on ports 80 and 443. Plain HTTP is sent to HTTPS, and browsers are told to keep using HTTPS for the domain (HSTS). `/v1/` goes to the ingest API, and everything else to the web app.
+- **Nothing else is published.** The databases, Kafka, Redis, the worker and the migrations sit on a private Docker network, with no way in from outside and no way out to the internet. The web app and the ingest API are on it too, and also on a second network Caddy uses. The web app needs that second network to call OpenAI and Gemini and to send email.
+- **The sign-in cookie** is `Secure` and `HttpOnly`, so browsers send it only over HTTPS and page scripts can't read it.
 
-In production, the web app marks its sign-in cookie as `Secure`, so browsers keep it only over HTTPS. Over a plain `http://your-server:3000` address you can't stay signed in. Put a reverse proxy with HTTPS, such as Caddy or nginx, in front of ports 3000 and 4000, and set `APP_URL` to the HTTPS address.
+The data is kept in Docker volumes, so it survives restarts and updates. Caddy's certificates are kept in the `caddy_data` volume and renewed on their own.
 
-To try TraceLens before HTTPS is set up, open it through an SSH tunnel. Browsers treat `localhost` as secure:
+## If the certificate doesn't arrive
+
+Caddy's logs say why:
 
 ```bash
-ssh -L 3000:localhost:3000 you@your-server
+docker compose -f docker-compose.prod.yml logs caddy
 ```
 
-Then open http://localhost:3000 on your own computer.
+The usual causes are DNS that doesn't point at the server yet (it can take a while to spread), or ports 80 and 443 blocked by a firewall or the cloud provider's security rules. Caddy keeps retrying on its own, so once the cause is fixed, the certificate arrives without a restart.
+
+To try TraceLens on your own computer, set `TRACELENS_DOMAIN=localhost`. Caddy then makes its own certificate, which your browser warns about the first time, because it doesn't know Caddy's certificate authority.
 
 ## Update TraceLens
 
@@ -107,8 +116,15 @@ docker builder prune -f
 | Invite someone | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/invite.js them@example.com` |
 | Re-encrypt saved keys after changing `ENCRYPTION_KEY` | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/rotate-encryption-key.js` ([when](passwords.md#change-encryption_key)) |
 | Scheduled backups | Set the `BACKUP_` settings, then `docker compose -f docker-compose.prod.yml --profile backup up -d`. See [backups.md](backups.md). |
-| Use other ports | Set `TRACELENS_WEB_PORT` and `TRACELENS_INGEST_PORT` in `.env` |
 
 ## Check the setup
 
-`npm run docker:smoke-test` builds the images and starts everything on throwaway containers with new random passwords, as on a fresh server. It then makes the first account with the invite command, sends a trace to the ingest API, and waits for the web app to show it. At the end it removes the containers and their data. It needs Node.js and the packages installed (`npm install`).
+`npm run docker:smoke-test` builds the images and starts everything on throwaway containers with new random passwords, as on a fresh server. Caddy serves HTTPS for `localhost` with its own certificate, and the test trusts only that certificate, so it checks it as a browser would. The test then checks:
+
+- plain HTTP is sent to HTTPS;
+- only Caddy is reachable from outside, and the databases are on the private network;
+- the sign-in cookie is `Secure`;
+- the invite command makes the first account;
+- a trace sent over HTTPS shows up in the web app.
+
+At the end it removes the containers and their data. It needs Node.js and the packages installed (`npm install`), and it runs in CI on every pull request.

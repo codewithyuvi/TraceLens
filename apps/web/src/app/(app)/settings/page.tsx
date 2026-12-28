@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { InvitePeople } from '@/components/invite-people';
 import { PageHeader } from '@/components/page-header';
 import { apiFetch } from '@/lib/api-fetch';
 import { PROVIDER_IDS, PROVIDERS, type ProviderId } from '@/lib/providers';
@@ -32,6 +33,7 @@ export default function SettingsPage() {
       <p className="max-w-prose text-xs text-muted">
         Keys are encrypted before they are saved, and are used only for your evals.
       </p>
+      <InvitePeople />
     </div>
   );
 }

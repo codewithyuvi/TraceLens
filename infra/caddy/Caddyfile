@@ -1,0 +1,20 @@
+# HTTPS in front of TraceLens (docker-compose.prod.yml). Caddy gets a free certificate for
+# TRACELENS_DOMAIN from Let's Encrypt, renews it on its own, and sends plain HTTP to HTTPS.
+# For "localhost" it makes its own certificate instead, for trying TraceLens on one computer.
+{$TRACELENS_DOMAIN} {
+	# Browsers then use HTTPS for this domain for a year, even if someone types http://.
+	# Not for localhost, where it would stick to every local app.
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+	header -Server
+
+	# The SDKs and OpenTelemetry send traces and fetch prompts here
+	handle /v1/* {
+		reverse_proxy ingest-api:4000
+	}
+
+	# Everything else is the web app
+	handle {
+		reverse_proxy web:3000
+	}
+}

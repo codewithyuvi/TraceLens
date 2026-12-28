@@ -1,7 +1,8 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { hashApiKey, prisma } from '@llm-obs/db';
 import { connectKafka, publishEvents } from './kafka';
-import { createRateLimiter, limitFromEnv } from './rate-limit';
+import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
+import { connectRedis, redisState } from './redis';
 import { redactEvent } from './redact';
 import { spansToEvents } from './otel-events';
 import { decodeProtobuf, encodeProtobufResponse, OtlpError, readSpans } from './otlp';
@@ -15,12 +16,17 @@ const PORT = Number(process.env.INGEST_PORT || 4000);
 const MAX_EVENTS_PER_REQUEST = 1000;
 const MAX_OTEL_SPANS_PER_REQUEST = 5000;
 
+// Rate limits are counted in Redis when REDIS_URL is set, so every ingest server shares them.
+// Without it, each server counts on its own.
+const redis = connectRedis();
+const store = redis && redisStore(redis);
+
 // Per client address, checked before the body is read or the key is looked up,
 // so floods of invalid requests stay cheap
-const takeIpSlot = createRateLimiter(limitFromEnv(process.env.INGEST_IP_RATE_LIMIT, 2400));
+const takeIpSlot = createSharedRateLimiter({ name: 'ip', limit: limitFromEnv(process.env.INGEST_IP_RATE_LIMIT, 2400), store });
 
-app.use('/v1', (req, res, next) => {
-    const retryAfter = takeIpSlot(req.ip ?? 'unknown');
+app.use('/v1', async (req, res, next) => {
+    const retryAfter = await takeIpSlot(req.ip ?? 'unknown');
     if (retryAfter) {
         res.status(429).set('Retry-After', String(retryAfter)).json({ error: 'Rate limit exceeded' });
         return;
@@ -33,7 +39,7 @@ const parseJson = express.json({ limit: '2mb' });
 app.use((req, res, next) => (req.path.startsWith('/v1/otel/') ? next() : parseJson(req, res, next)));
 
 // Requests per minute that one project may send
-const takeProjectSlot = createRateLimiter(limitFromEnv(process.env.INGEST_RATE_LIMIT, 1200));
+const takeProjectSlot = createSharedRateLimiter({ name: 'project', limit: limitFromEnv(process.env.INGEST_RATE_LIMIT, 1200), store });
 
 // Looked up on every request (not cached) so a revoked key stops working immediately
 async function resolveProjectId(apiKey: string): Promise<string | null> {
@@ -76,7 +82,7 @@ async function requireProject(req: Request, res: Response, next: NextFunction) {
         return;
     }
 
-    const retryAfter = takeProjectSlot(projectId);
+    const retryAfter = await takeProjectSlot(projectId);
     if (retryAfter) {
         res.status(429).set('Retry-After', String(retryAfter)).json({ error: 'Rate limit exceeded' });
         return;
@@ -87,7 +93,8 @@ async function requireProject(req: Request, res: Response, next: NextFunction) {
 }
 
 app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'ingest-api' });
+    // Ingest keeps working without Redis, so its state is reported but does not fail the check
+    res.json({ status: 'ok', service: 'ingest-api', redis: redisState(redis) });
 });
 
 // The live version of a prompt
@@ -192,6 +199,11 @@ async function start() {
     await connectKafka();
     app.listen(PORT, () => {
         console.log(`[ingest-api] Listening on http://localhost:${PORT}`);
+        console.log(
+            redis
+                ? '[ingest-api] Rate limits are shared through Redis'
+                : '[ingest-api] Rate limits are counted in this process only; set REDIS_URL to share them between servers'
+        );
     });
 }
 

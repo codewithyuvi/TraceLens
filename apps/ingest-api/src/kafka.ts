@@ -56,3 +56,11 @@ export function toMessages(
     }),
   }));
 }
+
+// Close the producer, for scripts that end
+export async function disconnectKafka() {
+  if (isConnected) {
+    await producer.disconnect();
+    isConnected = false;
+  }
+}

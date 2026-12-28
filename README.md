@@ -90,6 +90,16 @@ You need Node.js 22 or later, and Docker.
 
 In development anyone can sign up. In production only invited people can, unless you change that: see [docs/accounts.md](docs/accounts.md), which also shows how to make the first account.
 
+## Deploy
+
+To run TraceLens on a server, one command builds the three apps and starts them with Postgres, ClickHouse, Kafka and Redis in Docker:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Set the passwords, `ENCRYPTION_KEY` and `APP_URL` in `.env` first. [docs/deploy.md](docs/deploy.md) walks through it, including the first account, HTTPS and updates.
+
 ## Send your first trace
 
 ### JavaScript
@@ -205,6 +215,7 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
 | `npm run dead-letters -w apps/worker` | Lists the events the worker could not read or save, and why |
 | `npm run dead-letters -w apps/worker -- replay` | Sends them back to be saved, once the cause is fixed. Each is replayed once; any that fail again come back. |
+| `npm run docker:smoke-test` | Checks that `docker-compose.prod.yml` gives a working TraceLens, on throwaway containers ([more](docs/deploy.md#check-the-setup)) |
 | `docker compose run --rm backup backup` | Backs up Postgres and ClickHouse now. See [docs/backups.md](docs/backups.md) for scheduled backups and restores. |
 
 ## Settings
@@ -252,6 +263,6 @@ Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then p
 
 ## Not done yet
 
-TraceLens runs well locally, but it isn't ready for production yet:
+One thing is still missing for production:
 
-- There is no deployment setup for the three apps, and no database migrations.
+- The production Compose file serves plain HTTP, so for now put HTTPS in front of it yourself: see [docs/deploy.md](docs/deploy.md#https).

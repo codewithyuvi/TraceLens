@@ -38,9 +38,53 @@ unclean.leader.election.enable=false
 
 `infra/kafka/docker-compose.cluster.yml` is a working example with all of them.
 
+## More workers: partitions
+
+The `llm-traces` topic is split into partitions, 6 by default (`KAFKA_PARTITIONS`). Each partition is read by one worker at a time, so the number of partitions is the most workers that can share the work. Six suit up to six workers; set more before the topic is first created if you expect more.
+
+The ingest API sends every event with its trace id as the key. Kafka sends all events with the same key to the same partition, and a worker reads a partition in order, so a trace's events are never split between workers or read out of order. Different traces spread over all the partitions.
+
+Start more workers with the same settings and they share the partitions by themselves, through the Kafka group `llm-obs-worker-group`. If one stops, the others take over its partitions.
+
+To check it, with the normal local Kafka running:
+
+```bash
+npm run kafka:partitions-test
+```
+
+It makes a 6-partition topic, starts two workers on it, sends 300 traces through the ingest API's code, and checks that both workers got work and that no trace was split or reordered:
+
+```
+worker A reads partitions 0, 1, 2
+worker B reads partitions 3, 4, 5
+Sent 1500 events for 300 traces in 5 requests
+worker A read 710 events
+worker B read 790 events
+Traces split over partitions or workers: 0. Traces read out of order: 0. Events read: 1500
+PASSED: two workers shared the load, and every trace's events stayed on one partition, in order.
+```
+
 ## Topics made before the change
 
-A topic keeps the number of copies it was created with. If the worker made its topics while `KAFKA_REPLICATION_FACTOR` was 1, it warns at startup:
+### Adding partitions
+
+A topic keeps the partitions it was created with, so a `llm-traces` made before this setting has 1. The worker warns at startup:
+
+```
+[worker] Kafka topic "llm-traces" has 1 partition, not 6, so at most 1 worker can read it.
+```
+
+Add partitions on one of the brokers:
+
+```bash
+kafka-topics.sh --bootstrap-server localhost:9092 --alter --topic llm-traces --partitions 6
+```
+
+Partitions can be added but never removed. Adding them changes which partition a trace id lands on, so for a moment a trace that was being sent while you ran it could have events on two partitions, and be read slightly out of order. The worker saves each event by its id, so nothing is lost or doubled, but to be safe, add partitions while traffic is quiet.
+
+### Adding copies
+
+A topic also keeps the number of copies it was created with. If the worker made its topics while `KAFKA_REPLICATION_FACTOR` was 1, it warns at startup:
 
 ```
 [worker] Kafka topic "llm-traces" keeps 1 copy of each event, not 3.

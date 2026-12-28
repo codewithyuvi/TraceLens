@@ -1,0 +1,224 @@
+# TraceLens on one server: Postgres, ClickHouse, Kafka, Redis, and the ingest API, worker and web app.
+#
+#   cp .env.example .env     # then set the values docs/deploy.md lists
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# The databases, Kafka and Redis are reachable only from the other containers. The ingest API
+# (port 4000) and the web app (port 3000) are published; put HTTPS in front of them (docs/deploy.md).
+
+name: tracelens
+
+x-database-url: &database-url postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/llm_obs?schema=public
+
+x-clickhouse: &clickhouse
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_DATABASE: llm_obs
+  CLICKHOUSE_USER: default
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+
+x-kafka: &kafka
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_TRACE_TOPIC: ${KAFKA_TRACE_TOPIC:-llm-traces}
+  KAFKA_PARTITIONS: ${KAFKA_PARTITIONS:-6}
+  # One broker on one server, so one copy; see docs/kafka.md for three brokers
+  KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
+  KAFKA_MIN_INSYNC_REPLICAS: ${KAFKA_MIN_INSYNC_REPLICAS:-1}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: llm_obs
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d llm_obs"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: llm_obs
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.8.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # The worker creates the topics with the right settings
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # Rate-limit counters, shared by the ingest API. They last a minute, so nothing is kept on disk.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Brings the tables up to date, then stops. The apps start only after it succeeds.
+  # It runs from the worker's image, and builds it for the worker too.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: tracelens-worker:local
+    command: ["node", "migrate-all.js"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      <<: *clickhouse
+      DATABASE_URL: *database-url
+
+  ingest-api:
+    build:
+      context: .
+      dockerfile: apps/ingest-api/Dockerfile
+    image: tracelens-ingest-api:local
+    restart: unless-stopped
+    depends_on:
+      # The worker creates the Kafka topics the ingest API writes to
+      worker:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${TRACELENS_INGEST_PORT:-4000}:4000"
+    environment:
+      <<: *kafka
+      DATABASE_URL: *database-url
+      INGEST_PORT: 4000
+      REDIS_URL: redis://redis:6379
+      INGEST_RATE_LIMIT: ${INGEST_RATE_LIMIT:-1200}
+      INGEST_IP_RATE_LIMIT: ${INGEST_IP_RATE_LIMIT:-2400}
+      REDACT_TRACES: ${REDACT_TRACES:-true}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    # The image migrate builds; every app waits for migrate, so it is always there
+    image: tracelens-worker:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+    environment:
+      <<: [*clickhouse, *kafka]
+      DATABASE_URL: *database-url
+      WORKER_HEALTH_PORT: 4001
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: tracelens-web:local
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${TRACELENS_WEB_PORT:-3000}:3000"
+    environment:
+      <<: *clickhouse
+      DATABASE_URL: *database-url
+      APP_URL: ${APP_URL:?Set APP_URL in .env to the address people open TraceLens at}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      ENCRYPTION_KEY_OLD: ${ENCRYPTION_KEY_OLD:-}
+      SMTP_URL: ${SMTP_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-}
+      SIGNUP_DOMAINS: ${SIGNUP_DOMAINS:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # Backs up Postgres and ClickHouse to S3-compatible storage on a schedule. Off unless asked for:
+  #   docker compose -f docker-compose.prod.yml --profile backup up -d
+  # Set the BACKUP_ settings in .env first; see docs/backups.md.
+  backup:
+    build: ./infra/backup
+    profiles: ["backup"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres@postgres:5432/llm_obs
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-us-east-1}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-tracelens}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HEALTHCHECK_URL: ${BACKUP_HEALTHCHECK_URL:-}
+
+volumes:
+  postgres_data:
+  clickhouse_data:
+  kafka_data:

@@ -51,7 +51,41 @@ An API key that was ever written in code, a chat or a log should be revoked: any
 
 Two keys once committed in `packages/sdk/test.js` were revoked in December 2026 and now get `401`.
 
-## Other secrets
+## ENCRYPTION_KEY
 
-- `ENCRYPTION_KEY` encrypts the OpenAI and Gemini keys users save: 64 random hex characters. Keep it safe, and the same across restarts.
+`ENCRYPTION_KEY` encrypts the OpenAI and Gemini keys users save, so the app can read them back to run evals. It is 64 random hex characters:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Each saved key records which `ENCRYPTION_KEY` encrypted it, as the first 8 characters of that key's SHA-256. This names the key without revealing it.
+
+### Change ENCRYPTION_KEY
+
+Change it if it may have leaked, or as routine. Users don't need to do anything:
+
+1. Make a new key with the command above.
+2. In `.env`, move the current key to `ENCRYPTION_KEY_OLD`, and put the new one in `ENCRYPTION_KEY`:
+
+   ```
+   ENCRYPTION_KEY="<new key>"
+   ENCRYPTION_KEY_OLD="<previous key>"
+   ```
+
+3. Restart the web app. New keys are saved with the new key, and old ones are still read with the previous key.
+4. Re-encrypt every saved key with the new key:
+
+   ```bash
+   npm run encryption:rotate
+   ```
+
+   It prints how many it re-encrypted. It's safe to run again.
+5. When it says every saved key uses the current key, empty `ENCRYPTION_KEY_OLD` and restart the web app. The previous key is no longer needed.
+
+`ENCRYPTION_KEY_OLD` can hold several keys separated by commas, for example if a change was left half done.
+
+If a key was lost and a saved key can't be read, the command lists whose key it was, and leaves it as it is. That user's evals then ask them to save their key again in Settings.
+
+## Other secrets
 - `SMTP_URL` holds your email provider's password, and `BACKUP_S3_SECRET_ACCESS_KEY` your storage key. Keep `.env` out of Git; it's ignored already.

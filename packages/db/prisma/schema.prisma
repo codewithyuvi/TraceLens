@@ -87,7 +87,7 @@ model ProviderKey {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider  String // openai | gemini
-  encrypted String // AES-256-GCM with ENCRYPTION_KEY (apps/web/src/lib/provider-keys.ts)
+  encrypted String // AES-256-GCM, v2:<key id>:<data> (apps/web/src/lib/encryption.ts)
   lastFour  String
   createdAt DateTime @default(now())
 

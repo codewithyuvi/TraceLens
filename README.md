@@ -197,6 +197,7 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run infra:down` | Stops Postgres, ClickHouse, Kafka, Redis and Mailpit. Data is kept. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
+| `npm run encryption:rotate` | Re-encrypts saved OpenAI and Gemini keys after `ENCRYPTION_KEY` changes ([how](docs/passwords.md#change-encryption_key)) |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
 | `npm run dead-letters -w apps/worker` | Lists the events the worker could not read or save, and why |
 | `npm run dead-letters -w apps/worker -- replay` | Sends them back to be saved, once the cause is fixed. Each is replayed once; any that fail again come back. |
@@ -215,7 +216,8 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `SMTP_URL`, `EMAIL_FROM` | How the web app sends email, from any email provider: `smtp://user:password@host:port`. Locally, Mailpit. |
 | `REDIS_URL` | Where the rate-limit counts are kept, shared by every ingest server. Empty: each server counts on its own. |
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
-| `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |
+| `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. To change it, see [docs/passwords.md](docs/passwords.md#change-encryption_key). |
+| `ENCRYPTION_KEY_OLD` | Only while changing `ENCRYPTION_KEY`: the previous key, so saved keys can still be read. |
 | `KAFKA_REPLICATION_FACTOR` | Copies of each event Kafka keeps, on different brokers (1). Use 3 in production: see [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_PARTITIONS` | Partitions of the traces topic (6): the most workers that can share the work. See [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_MIN_INSYNC_REPLICAS` | Copies that must be saved before Kafka confirms an event (1, or 2 with 3 copies) |

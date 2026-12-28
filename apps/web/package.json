@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "node --env-file=../../.env ../../node_modules/next/dist/bin/next start -p 3002",
     "test": "node --import tsx --test tests/unit/*.test.ts",
-    "test:integration": "node --env-file=../../.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts"
+    "test:integration": "node --env-file=../../.env --import tsx --test --test-concurrency=1 tests/integration/*.test.ts",
+    "encryption:rotate": "node --env-file=../../.env --import tsx scripts/rotate-encryption-key.ts"
   },
   "dependencies": {
     "@clickhouse/client": "^1.11.1",

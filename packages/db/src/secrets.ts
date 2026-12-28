@@ -22,7 +22,7 @@ function postgresPassword(url: string | undefined) {
 }
 
 // What is wrong with the database passwords in these settings
-export function weakSecrets(env: NodeJS.ProcessEnv = process.env) {
+export function weakSecrets(env: Record<string, string | undefined> = process.env) {
     return [
         problemWith('The Postgres password in DATABASE_URL', postgresPassword(env.DATABASE_URL)),
         problemWith('CLICKHOUSE_PASSWORD', env.CLICKHOUSE_PASSWORD),
@@ -30,7 +30,7 @@ export function weakSecrets(env: NodeJS.ProcessEnv = process.env) {
 }
 
 // Stops the app in production when a password is weak; warns otherwise
-export function checkSecrets(app: string, env: NodeJS.ProcessEnv = process.env) {
+export function checkSecrets(app: string, env: Record<string, string | undefined> = process.env) {
     const problems = weakSecrets(env);
     if (problems.length === 0) return;
     const advice = 'Set a long random password in .env, and change it in the database too (see docs/passwords.md).';

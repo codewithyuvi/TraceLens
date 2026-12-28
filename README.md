@@ -59,7 +59,7 @@ You need Node.js 22 or later, and Docker.
    cp .env.example .env
    ```
 
-   - Choose your own passwords. The one in `DATABASE_URL` must match `POSTGRES_PASSWORD`.
+   - Choose your own long random passwords. The one in `DATABASE_URL` must match `POSTGRES_PASSWORD`. In production the apps refuse to start with a default or short password; see [docs/passwords.md](docs/passwords.md), which also explains how to change them later.
    - Set `ENCRYPTION_KEY` to 64 random hex characters. Make one with:
 
      ```bash

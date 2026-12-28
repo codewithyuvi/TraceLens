@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma, prisma } from '@llm-obs/db';
-import { createSession, hashPassword, readCredentials } from '@/lib/auth';
+import { createSession, hashPassword, isEmail, passwordProblem, readCredentials } from '@/lib/auth';
+import { sendVerifyEmail } from '@/lib/email-tokens';
 
 export async function POST(req: NextRequest) {
     if (process.env.ALLOW_SIGNUP === 'false') {
@@ -8,14 +9,12 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, password } = await readCredentials(req);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isEmail(email)) {
         return NextResponse.json({ error: 'Enter a valid email address' }, { status: 400 });
     }
-    if (password.length < 8 || password.length > 200) {
-        return NextResponse.json(
-            { error: 'Password must be 8 to 200 characters' },
-            { status: 400 }
-        );
+    const problem = passwordProblem(password);
+    if (problem) {
+        return NextResponse.json({ error: problem }, { status: 400 });
     }
 
     try {
@@ -23,6 +22,8 @@ export async function POST(req: NextRequest) {
             data: { email, passwordHash: await hashPassword(password) },
         });
         await createSession(user.id);
+        // The account works before the email is confirmed; a failed send must not undo it
+        await sendVerifyEmail(user).catch((err) => console.error('[web] Could not send the email check:', err));
         return NextResponse.json({ user: { id: user.id, email } }, { status: 201 });
     } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

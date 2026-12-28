@@ -1,0 +1,178 @@
+// The tables as the first migration (migrations/20261228000000_init) made them. Never edit this:
+// `npm run db:migrate` compares databases made before migrations existed (with prisma db push)
+// against it, to know they can start from the first migration.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String        @id @default(cuid())
+  email           String        @unique
+  passwordHash    String
+  // Set when the user opens the link emailed to them; null until then
+  emailVerifiedAt DateTime?
+  createdAt       DateTime      @default(now())
+  sessions        Session[]
+  emailTokens     EmailToken[]
+  invitesSent     Invite[]
+  projects        Project[]
+  modelPrices     ModelPrice[]
+  providerKeys    ProviderKey[]
+}
+
+model Session {
+  id        String   @id // SHA-256 of the cookie token, never the token itself
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+// A single-use link emailed to a user: a password reset or an email check
+model EmailToken {
+  id        String    @id // SHA-256 of the code in the link, never the code itself
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // reset_password | verify_email
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
+}
+
+// A link that lets one email address create an account while sign-up is closed
+model Invite {
+  id          String    @id // SHA-256 of the code in the link, never the code itself
+  email       String
+  // Who sent it; null for invites from the command line and for confirming an allowed domain
+  invitedById String?
+  invitedBy   User?     @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+  @@index([invitedById])
+}
+
+model Project {
+  id             String          @id @default(cuid())
+  name           String
+  // Null for projects created before login existed (see scripts/claim-projects.mjs)
+  userId         String?
+  user           User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  // Traces older than this many days are deleted by the worker. Null keeps them forever.
+  retentionDays  Int?
+  apiKeys        ApiKey[]
+  promptVersions PromptVersion[]
+  datasets       GoldenDataset[]
+  evalRuns       EvalRun[]
+}
+
+model ApiKey {
+  id        String    @id @default(cuid())
+  keyHash   String    @unique // SHA-256; the key itself is never stored
+  preview   String // e.g. "tl_4dbc...c968", to tell keys apart
+  name      String
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  lastUsed  DateTime?
+}
+
+// A price the user set, used instead of the built-in one (apps/web/src/lib/pricing.ts)
+model ModelPrice {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  model  String
+  input  Float // USD per million tokens
+  output Float
+
+  @@unique([userId, model])
+}
+
+// A user's own OpenAI or Gemini key, used to run their evals
+model ProviderKey {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String // openai | gemini
+  encrypted String // AES-256-GCM, v2:<key id>:<data> (apps/web/src/lib/encryption.ts)
+  lastFour  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, provider])
+}
+
+model PromptVersion {
+  id        String    @id @default(cuid())
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  version   Int
+  template  String
+  model     String    @default("gpt-4o-mini")
+  isActive  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  evalRuns  EvalRun[]
+
+  @@unique([projectId, name, version])
+}
+
+model GoldenDataset {
+  id          String              @id @default(cuid())
+  projectId   String
+  project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  createdAt   DateTime            @default(now())
+  items       GoldenDatasetItem[]
+  evalRuns    EvalRun[]
+}
+
+model GoldenDatasetItem {
+  id             String        @id @default(cuid())
+  datasetId      String
+  dataset        GoldenDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  input          String
+  expectedOutput String
+  criteria       String?
+  createdAt      DateTime      @default(now())
+  evalResults    EvalResult[]
+}
+
+model EvalRun {
+  id              String        @id @default(cuid())
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  datasetId       String
+  dataset         GoldenDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  promptVersionId String
+  promptVersion   PromptVersion @relation(fields: [promptVersionId], references: [id], onDelete: Cascade)
+  status          String        @default("pending") // pending | running | completed | failed
+  avgScore        Float?
+  error           String? // Why a run failed, or what a running one is waiting for
+  commitSha       String?
+  createdAt       DateTime      @default(now())
+  completedAt     DateTime?
+  results         EvalResult[]
+}
+
+model EvalResult {
+  id        String            @id @default(cuid())
+  evalRunId String
+  evalRun   EvalRun           @relation(fields: [evalRunId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      GoldenDatasetItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  output    String
+  score     Float
+  reasoning String
+  latencyMs Float?
+  createdAt DateTime          @default(now())
+}

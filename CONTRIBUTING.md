@@ -36,7 +36,7 @@ npm install
 cp .env.example .env          # then fill in the passwords and ENCRYPTION_KEY
 npm run infra:up              # Postgres, ClickHouse, Kafka, Redis and Mailpit
 npm run db:generate
-npm run db:push
+npm run db:migrate
 ```
 
 Then start the three apps, each in its own terminal:

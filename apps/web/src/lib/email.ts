@@ -41,7 +41,7 @@ export function linkEmail(opts: { to: string; subject: string; intro: string; bu
     const html = `<!doctype html>
 <html><body style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; color: #1f2328; line-height: 1.5;">
 <p>${escapeHtml(opts.intro)}</p>
-<p><a href="${escapeHtml(opts.link)}" style="display: inline-block; background: #1f6f5c; color: #ffffff; padding: 10px 16px; border-radius: 6px; text-decoration: none;">${escapeHtml(opts.button)}</a></p>
+<p><a href="${escapeHtml(opts.link)}" style="display: inline-block; background: #1c3d8c; color: #ffffff; padding: 10px 16px; border-radius: 6px; text-decoration: none;">${escapeHtml(opts.button)}</a></p>
 <p style="font-size: 13px; color: #59636e;">Or open this link: ${escapeHtml(opts.link)}</p>
 <p style="font-size: 13px; color: #59636e;">${escapeHtml(opts.outro)}</p>
 </body></html>`;

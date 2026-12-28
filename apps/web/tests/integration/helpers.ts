@@ -33,6 +33,7 @@ async function deleteAccounts(where: object) {
     const users = await prisma.user.findMany({ where, select: { id: true, email: true, projects: { select: { id: true } } } });
     for (const user of users) {
         assert.match(user.email, TEST_EMAIL); // Never anyone else's account
+        mailedTo.add(user.email);
         const projects = user.projects.map((p) => p.id);
         if (projects.length > 0) {
             for (const table of ['observations', 'traces']) {
@@ -59,8 +60,8 @@ export function useTestAccounts() {
         await deleteAccounts({ email: { startsWith: 'test-', endsWith: '@example.test' }, createdAt: { lt: new Date(Date.now() - 3600_000) } });
     });
     after(async () => {
-        await deleteEmails();
         await deleteAccounts({ id: { in: created } });
+        await deleteEmails();
         await prisma.$disconnect();
         await clickhouse.close();
     });

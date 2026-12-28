@@ -198,6 +198,7 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
 | `npm run dead-letters -w apps/worker` | Lists the events the worker could not read or save, and why |
 | `npm run dead-letters -w apps/worker -- replay` | Sends them back to be saved, once the cause is fixed. Each is replayed once; any that fail again come back. |
+| `docker compose run --rm backup backup` | Backs up Postgres and ClickHouse now. See [docs/backups.md](docs/backups.md) for scheduled backups and restores. |
 
 ## Settings
 
@@ -213,6 +214,7 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `KAFKA_REPLICATION_FACTOR` | Copies of each event Kafka keeps, on different brokers (1). Use 3 in production: see [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_PARTITIONS` | Partitions of the traces topic (6): the most workers that can share the work. See [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_MIN_INSYNC_REPLICAS` | Copies that must be saved before Kafka confirms an event (1, or 2 with 3 copies) |
+| `BACKUP_S3_*`, `BACKUP_SCHEDULE`, `BACKUP_KEEP_DAYS` | Where and when Postgres and ClickHouse are backed up, and for how long. See [docs/backups.md](docs/backups.md). |
 
 ## Contributing
 

@@ -125,3 +125,26 @@ jobs:
             echo "::group::$f"; cat "$f" 2>/dev/null || echo "(none)"; echo "::endgroup::"
           done
           echo "::group::Docker services"; docker compose ps; docker compose logs --tail 100; echo "::endgroup::"
+
+  backups:
+    name: Backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      # Backs up throwaway databases to storage standing in for S3, wipes them, restores, and
+      # checks every row came back
+      - name: Restore a backup into a fresh setup
+        run: npm run backup:restore-test

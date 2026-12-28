@@ -192,7 +192,7 @@ The integration tests need the whole app running, and make and then delete throw
 
 | Command | What it does |
 |---|---|
-| `npm run infra:down` | Stops Postgres, ClickHouse and Kafka. Data is kept. |
+| `npm run infra:down` | Stops Postgres, ClickHouse, Kafka and Redis. Data is kept. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |

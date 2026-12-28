@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
 export function LoginForm({
@@ -68,6 +69,11 @@ export function LoginForm({
                     />
                 </label>
                 {mode === 'signup' && <p className="text-xs text-muted">At least 8 characters.</p>}
+                {mode === 'login' && (
+                    <Link href="/forgot-password" className="text-link block text-sm">
+                        Forgot your password?
+                    </Link>
+                )}
                 {error && <p role="alert" className="text-sm text-bad">{error}</p>}
                 <button disabled={busy} className="btn-primary w-full">
                     {busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Create account'}

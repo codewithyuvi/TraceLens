@@ -79,6 +79,21 @@ services:
       timeout: 3s
       retries: 10
 
+  # Catches every email the web app sends on your computer, so none reaches a real inbox.
+  # Read them at http://localhost:8025. In production, SMTP_URL points at a real email provider.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: llm-obs-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   # Backs up Postgres and ClickHouse to S3-compatible storage on a schedule. Off unless asked for:
   #   docker compose --profile backup up -d
   # Set the BACKUP_ settings in .env first; see docs/backups.md.

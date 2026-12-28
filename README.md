@@ -27,7 +27,7 @@ It works like [Langfuse](https://langfuse.com): you add a small SDK to your app,
 - **Evals:** run a prompt version against a dataset of questions and expected answers. An AI judge scores each answer, using your own OpenAI or Gemini key. Compare versions side by side, and add a rule for how each answer should be judged.
 - **Data retention:** choose how long each project keeps its traces.
 - **Any language:** SDKs for JavaScript and Python, and an OpenTelemetry endpoint for everything else.
-- **Accounts:** email and password login. Each account sees only its own projects, and API keys are stored as hashes and can be revoked.
+- **Accounts:** email and password login, with a password reset by email and an email check after sign-up. Each account sees only its own projects, and API keys are stored as hashes and can be revoked.
 
 ## How it works
 
@@ -66,7 +66,7 @@ You need Node.js 22 or later, and Docker.
      node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
      ```
 
-3. Start Postgres, ClickHouse, Kafka and Redis, and create the database tables:
+3. Start Postgres, ClickHouse, Kafka, Redis and Mailpit, and create the database tables:
 
    ```bash
    npm run infra:up
@@ -83,6 +83,8 @@ You need Node.js 22 or later, and Docker.
    ```
 
 5. Open http://localhost:3002, sign up, and create a project on the **API keys** page. Copy the key: it is shown only once.
+
+   Emails the app sends, such as the email check after sign-up and password resets, go to Mailpit on your computer, not to real inboxes. Read them at http://localhost:8025.
 
 Once your account exists, you can set `ALLOW_SIGNUP="false"` in `.env` so nobody else can sign up.
 
@@ -192,7 +194,7 @@ The integration tests need the whole app running, and make and then delete throw
 
 | Command | What it does |
 |---|---|
-| `npm run infra:down` | Stops Postgres, ClickHouse, Kafka and Redis. Data is kept. |
+| `npm run infra:down` | Stops Postgres, ClickHouse, Kafka, Redis and Mailpit. Data is kept. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
@@ -209,6 +211,8 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `ALLOW_SIGNUP` | `"false"` stops new accounts being made |
 | `INGEST_RATE_LIMIT` | Requests a minute the ingest API takes from one project (1200) |
 | `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
+| `APP_URL` | The address people open the web app at. Links in emails point here. |
+| `SMTP_URL`, `EMAIL_FROM` | How the web app sends email, from any email provider: `smtp://user:password@host:port`. Locally, Mailpit. |
 | `REDIS_URL` | Where the rate-limit counts are kept, shared by every ingest server. Empty: each server counts on its own. |
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
 | `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |

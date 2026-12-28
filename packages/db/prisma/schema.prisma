@@ -8,14 +8,17 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String
-  createdAt    DateTime  @default(now())
-  sessions     Session[]
-  projects     Project[]
-  modelPrices  ModelPrice[]
-  providerKeys ProviderKey[]
+  id              String        @id @default(cuid())
+  email           String        @unique
+  passwordHash    String
+  // Set when the user opens the link emailed to them; null until then
+  emailVerifiedAt DateTime?
+  createdAt       DateTime      @default(now())
+  sessions        Session[]
+  emailTokens     EmailToken[]
+  projects        Project[]
+  modelPrices     ModelPrice[]
+  providerKeys    ProviderKey[]
 }
 
 model Session {
@@ -24,6 +27,19 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
+}
+
+// A single-use link emailed to a user: a password reset or an email check
+model EmailToken {
+  id        String    @id // SHA-256 of the code in the link, never the code itself
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String // reset_password | verify_email
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
 }
 
 model Project {
@@ -43,13 +59,13 @@ model Project {
 }
 
 model ApiKey {
-  id        String   @id @default(cuid())
-  keyHash   String   @unique // SHA-256; the key itself is never stored
+  id        String    @id @default(cuid())
+  keyHash   String    @unique // SHA-256; the key itself is never stored
   preview   String // e.g. "tl_4dbc...c968", to tell keys apart
   name      String
   projectId String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
   lastUsed  DateTime?
 }
 

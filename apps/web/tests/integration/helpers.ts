@@ -7,6 +7,8 @@ import { createClient } from '@clickhouse/client';
 import { prisma } from '@llm-obs/db';
 
 export const WEB = (process.env.TEST_WEB_URL || 'http://localhost:3002').replace(/\/$/, '');
+// Mailpit catches the emails the web app sends (see docker-compose.yml)
+export const MAILPIT = (process.env.TEST_MAILPIT_URL || 'http://localhost:8025').replace(/\/$/, '');
 export const INGEST = (process.env.TEST_INGEST_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 export const clickhouse = createClient({
@@ -31,6 +33,7 @@ async function deleteAccounts(where: object) {
     const users = await prisma.user.findMany({ where, select: { id: true, email: true, projects: { select: { id: true } } } });
     for (const user of users) {
         assert.match(user.email, TEST_EMAIL); // Never anyone else's account
+        mailedTo.add(user.email);
         const projects = user.projects.map((p) => p.id);
         if (projects.length > 0) {
             for (const table of ['observations', 'traces']) {
@@ -58,6 +61,7 @@ export function useTestAccounts() {
     });
     after(async () => {
         await deleteAccounts({ id: { in: created } });
+        await deleteEmails();
         await prisma.$disconnect();
         await clickhouse.close();
     });
@@ -94,6 +98,8 @@ export async function newAccount(): Promise<Account> {
     const res = await call('POST', '/api/auth/signup', { email, password });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     created.push(res.body.user.id);
+    // Sign-up sends an email check; it is deleted from Mailpit with the account
+    mailedTo.add(email);
     return { id: res.body.user.id, email, password, call };
 }
 
@@ -197,3 +203,48 @@ export async function countRows(table: 'traces' | 'observations', projectId: str
 }
 
 export { prisma };
+
+// ---------- Emails, read from Mailpit ----------
+
+const mailedTo = new Set<string>();
+
+async function emailsTo(address: string) {
+    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`);
+    assert.ok(res.ok, `Mailpit answered ${res.status}. Is it running (docker compose up -d)?`);
+    const body = (await res.json()) as { messages: { ID: string; Subject: string }[] };
+    return body.messages;
+}
+
+// Waits for an email to this address whose subject contains the given words, and returns its text
+export async function waitForEmail(address: string, subject: string, timeoutMs = 15_000) {
+    assert.match(address, TEST_EMAIL); // Only test addresses are read and later deleted
+    mailedTo.add(address);
+    const found = await waitFor(async () => (await emailsTo(address)).find((m) => m.Subject.includes(subject)), `the email "${subject}"`, timeoutMs);
+    const message = await (await fetch(`${MAILPIT}/api/v1/message/${found.ID}`)).json();
+    return message.Text as string;
+}
+
+export async function countEmails(address: string) {
+    assert.match(address, TEST_EMAIL);
+    mailedTo.add(address);
+    return (await emailsTo(address)).length;
+}
+
+// The code in the link to this page, from an email's text
+export function linkToken(text: string, page: string) {
+    const match = text.match(new RegExp(`${page}\\?token=([A-Za-z0-9_-]+)`));
+    assert.ok(match, `No ${page} link in:\n${text}`);
+    return match[1];
+}
+
+async function deleteEmails() {
+    const ids: string[] = [];
+    for (const address of mailedTo) ids.push(...(await emailsTo(address).catch(() => [])).map((m) => m.ID));
+    if (ids.length > 0) {
+        await fetch(`${MAILPIT}/api/v1/messages`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ IDs: ids }),
+        }).catch(() => {});
+    }
+}

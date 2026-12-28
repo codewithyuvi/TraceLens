@@ -49,6 +49,18 @@ export async function createSession(userId: string) {
     });
 }
 
+// Logs the user out everywhere, as after a password reset
+export async function endAllSessions(userId: string) {
+    await prisma.session.deleteMany({ where: { userId } });
+}
+
+// Why a new password cannot be used, or null when it can
+export function passwordProblem(password: string) {
+    return password.length < 8 || password.length > 200 ? 'Password must be 8 to 200 characters' : null;
+}
+
+export const isEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
 export async function destroySession() {
     const jar = await cookies();
     const token = jar.get(SESSION_COOKIE)?.value;
@@ -64,7 +76,7 @@ export const getCurrentUser = cache(async () => {
 
     const session = await prisma.session.findUnique({
         where: { id: hashToken(token) },
-        select: { expiresAt: true, user: { select: { id: true, email: true } } },
+        select: { expiresAt: true, user: { select: { id: true, email: true, emailVerifiedAt: true } } },
     });
     if (!session || session.expiresAt < new Date()) return null;
     return session.user;

@@ -39,7 +39,7 @@ your app + SDK ──> ingest API ──> Kafka ──> worker ──> ClickHous
 ```
 
 1. The SDK collects events in your app and sends them in batches to the **ingest API**. If the API can't be reached, it keeps them and tries again.
-2. The ingest API checks the project's API key and each event, removes secrets and personal data, and puts the events on **Kafka**. A request with a bad event gets a 400 naming the event and field, and none of its events are stored. It answers at once, so your app never waits for the database.
+2. The ingest API checks the project's API key, its rate limits, and each event, removes secrets and personal data, and puts the events on **Kafka**. A request with a bad event gets a 400 naming the event and field, and none of its events are stored. It answers at once, so your app never waits for the database. Rate-limit counts are kept in **Redis**, so several ingest servers share one limit; if Redis is down, each server counts on its own and logs a warning.
 3. The **worker** reads the events from Kafka and saves them in **ClickHouse**. An event it can't read or save goes to a dead-letter topic, and the rest are still saved. It also deletes traces older than each project's retention time, once an hour.
 4. The **dashboard**, a Next.js app, reads traces from ClickHouse, and accounts, projects, prompts and evals from **Postgres**.
 
@@ -66,7 +66,7 @@ You need Node.js 22 or later, and Docker.
      node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
      ```
 
-3. Start Postgres, ClickHouse and Kafka, and create the database tables:
+3. Start Postgres, ClickHouse, Kafka and Redis, and create the database tables:
 
    ```bash
    npm run infra:up
@@ -192,7 +192,7 @@ The integration tests need the whole app running, and make and then delete throw
 
 | Command | What it does |
 |---|---|
-| `npm run infra:down` | Stops Postgres, ClickHouse and Kafka. Data is kept. |
+| `npm run infra:down` | Stops Postgres, ClickHouse, Kafka and Redis. Data is kept. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
 | `npm run db:hash-keys` | Replaces API keys stored before hashing with their hashes. Safe to run more than once. |
@@ -209,6 +209,7 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `ALLOW_SIGNUP` | `"false"` stops new accounts being made |
 | `INGEST_RATE_LIMIT` | Requests a minute the ingest API takes from one project (1200) |
 | `INGEST_IP_RATE_LIMIT` | Requests a minute from one IP address (2400) |
+| `REDIS_URL` | Where the rate-limit counts are kept, shared by every ingest server. Empty: each server counts on its own. |
 | `REDACT_TRACES` | `"false"` keeps secrets and personal data in traces |
 | `ENCRYPTION_KEY` | Encrypts the OpenAI and Gemini keys users save. If it changes, saved keys can't be read. |
 | `KAFKA_REPLICATION_FACTOR` | Copies of each event Kafka keeps, on different brokers (1). Use 3 in production: see [docs/kafka.md](docs/kafka.md). |

@@ -11,6 +11,7 @@
   "dependencies": {
     "@llm-obs/db": "*",
     "express": "^4.21.2",
+    "ioredis": "^6.2.0",
     "kafkajs": "^2.2.4"
   },
   "devDependencies": {

@@ -43,7 +43,7 @@ jobs:
           sed -i 's/change-me/ci-only-password/g' .env
           sed -i "s/^ENCRYPTION_KEY=.*/ENCRYPTION_KEY=\"$(openssl rand -hex 32)\"/" .env
 
-      - name: Start Postgres, ClickHouse and Kafka
+      - name: Start Postgres, ClickHouse, Kafka and Redis
         run: docker compose up -d
 
       - name: Install packages
@@ -84,16 +84,17 @@ jobs:
 
       # ---------- The whole app, for the integration tests ----------
 
-      - name: Wait for the databases and Kafka
+      - name: Wait for the databases, Kafka and Redis
         run: |
           for i in $(seq 1 60); do
             pg=$(docker exec llm-obs-postgres pg_isready -U postgres -d llm_obs >/dev/null 2>&1 && echo ok)
             ch=$(curl -sf http://localhost:8124/ping >/dev/null && echo ok)
             kafka=$(docker exec llm-obs-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 && echo ok)
-            if [ "$pg$ch$kafka" = "okokok" ]; then echo "Ready"; exit 0; fi
+            redis=$(docker exec llm-obs-redis redis-cli ping 2>/dev/null | grep -q PONG && echo ok)
+            if [ "$pg$ch$kafka$redis" = "okokokok" ]; then echo "Ready"; exit 0; fi
             sleep 3
           done
-          echo "Postgres: ${pg:-not ready}, ClickHouse: ${ch:-not ready}, Kafka: ${kafka:-not ready}"
+          echo "Postgres: ${pg:-not ready}, ClickHouse: ${ch:-not ready}, Kafka: ${kafka:-not ready}, Redis: ${redis:-not ready}"
           exit 1
 
       - name: Create the database tables

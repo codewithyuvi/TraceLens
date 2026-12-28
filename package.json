@@ -20,7 +20,8 @@
     "kafka:partitions-test": "node --disable-warning=TimeoutNegativeWarning --import tsx infra/kafka/partitions-test.ts",
     "backup:restore-test": "node --import tsx infra/backup/restore-test.ts",
     "encryption:rotate": "npm run encryption:rotate -w apps/web",
-    "accounts:invite": "npm run accounts:invite -w apps/web --"
+    "accounts:invite": "npm run accounts:invite -w apps/web --",
+    "docker:smoke-test": "node --import tsx infra/docker/smoke-test.ts"
   },
   "overrides": {
     "effect": "3.22.6",

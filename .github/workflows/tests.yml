@@ -162,3 +162,27 @@ jobs:
       # checks every row came back
       - name: Restore a backup into a fresh setup
         run: npm run backup:restore-test
+
+  docker:
+    name: Production Docker setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      # Only for the check below, which is written in TypeScript
+      - name: Install packages
+        run: npm ci
+
+      # Builds the three images and starts docker-compose.prod.yml with new passwords, as on a fresh
+      # server. Then invites the first account, sends a trace and waits for the web app to show it.
+      - name: Start TraceLens from docker-compose.prod.yml and send a trace
+        run: npm run docker:smoke-test

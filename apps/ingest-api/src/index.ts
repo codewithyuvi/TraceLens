@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { checkSecrets, hashApiKey, prisma } from '@llm-obs/db';
-import { connectKafka, publishEvents } from './kafka';
+import { checkSecrets, hashApiKey, healthReport, prisma, probe } from '@llm-obs/db';
+import { connectKafka, kafkaAnswers, publishEvents } from './kafka';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
 import { connectRedis, redisState } from './redis';
 import { redactEvent } from './redact';
@@ -92,9 +92,12 @@ async function requireProject(req: Request, res: Response, next: NextFunction) {
     next();
 }
 
-app.get('/health', (_req, res) => {
+// 503 when Postgres (API keys, prompts) or Kafka (where traces go) does not respond
+app.get('/health', async (_req, res) => {
+    const [postgres, kafka] = await Promise.all([probe(() => prisma.$queryRaw`SELECT 1`), probe(kafkaAnswers)]);
+    const { code, body } = healthReport('ingest-api', { postgres, kafka });
     // Ingest keeps working without Redis, so its state is reported but does not fail the check
-    res.json({ status: 'ok', service: 'ingest-api', redis: redisState(redis) });
+    res.status(code).set('Cache-Control', 'no-store').json({ ...body, redis: redisState(redis) });
 });
 
 // The live version of a prompt

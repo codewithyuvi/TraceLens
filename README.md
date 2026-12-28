@@ -226,7 +226,25 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `KAFKA_REPLICATION_FACTOR` | Copies of each event Kafka keeps, on different brokers (1). Use 3 in production: see [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_PARTITIONS` | Partitions of the traces topic (6): the most workers that can share the work. See [docs/kafka.md](docs/kafka.md). |
 | `KAFKA_MIN_INSYNC_REPLICAS` | Copies that must be saved before Kafka confirms an event (1, or 2 with 3 copies) |
+| `WORKER_HEALTH_PORT` | Where the worker answers health checks (4001) |
+| `KAFKA_CONSUMER_GROUP` | Workers in the same group share the events (`llm-obs-worker-group`). Give each separate TraceLens setup on one Kafka its own. |
 | `BACKUP_S3_*`, `BACKUP_SCHEDULE`, `BACKUP_KEEP_DAYS` | Where and when Postgres and ClickHouse are backed up, and for how long. See [docs/backups.md](docs/backups.md). |
+
+## Health checks
+
+For Docker, load balancers and monitoring. Each answers `200` when everything it needs responds, and `503` when something doesn't, naming what:
+
+| App | Address | Checks |
+|---|---|---|
+| Ingest API | `http://localhost:4000/health` | Postgres (API keys) and Kafka. Redis is reported, but ingest keeps working without it. |
+| Worker | `http://localhost:4001/health` | That it's reading from Kafka, and ClickHouse |
+| Web app | `http://localhost:3002/api/health` | Postgres and ClickHouse |
+
+```json
+{ "status": "down", "service": "web", "postgres": "unreachable", "clickhouse": "ok" }
+```
+
+Each check gives up after 2 seconds, so a stuck database can't make the health check hang. They pass again on their own once the database is back. While the worker starts, or reconnects after Kafka went away, `kafka` is `starting` or `restarting`.
 
 ## Contributing
 

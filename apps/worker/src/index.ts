@@ -3,11 +3,13 @@ import { processBatch } from './batch';
 import { kafka, brokers, topic, deadLetterTopic, ensureTopics, newProducer, sendDeadLetters, topicSettings } from './kafka';
 import { startRetention } from './retention';
 import { ensureSchema } from './schema';
+import { checkSecrets } from '@llm-obs/db';
 
 const consumer = kafka.consumer({ groupId: 'llm-obs-worker-group' });
 const producer = newProducer();
 
 async function start() {
+    checkSecrets('worker'); // Stops here in production if a database password is a default
     topicSettings(); // Stops here with a clear message if the Kafka settings are wrong
     await ensureSchema();
     await ensureTopics();

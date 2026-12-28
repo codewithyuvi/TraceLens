@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { checkSecrets, hashApiKey, healthReport, prisma, probe } from '@llm-obs/db';
 import { connectKafka, kafkaAnswers, publishEvents } from './kafka';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
+import { trustProxy } from './proxy';
 import { connectRedis, redisState } from './redis';
 import { redactEvent } from './redact';
 import { spansToEvents } from './otel-events';
@@ -9,6 +10,8 @@ import { decodeProtobuf, encodeProtobufResponse, OtlpError, readSpans } from './
 import { checkEvents, describeProblems, type TraceEvent } from './validate';
 
 const app = express();
+// Behind a proxy such as Caddy, the client's address comes from the proxy's X-Forwarded-For
+app.set('trust proxy', trustProxy(process.env.TRUST_PROXY));
 // On unless explicitly turned off
 const REDACT = process.env.REDACT_TRACES !== 'false';
 const PORT = Number(process.env.INGEST_PORT || 4000);

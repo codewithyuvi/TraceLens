@@ -101,8 +101,8 @@ jobs:
           echo "Postgres: ${pg:-not ready}, ClickHouse: ${ch:-not ready}, Kafka: ${kafka:-not ready}, Redis: ${redis:-not ready}, Mailpit: ${mail:-not ready}"
           exit 1
 
-      - name: Create the database tables
-        run: npm run db:push
+      - name: Create the database tables with the migrations
+        run: npm run db:migrate
 
       - name: Build the web app
         run: |

@@ -71,8 +71,10 @@ You need Node.js 22 or later, and Docker.
    ```bash
    npm run infra:up
    npm run db:generate
-   npm run db:push
+   npm run db:migrate
    ```
+
+   `db:migrate` creates the tables, and later brings them up to date after you update TraceLens, keeping your data. See [docs/migrations.md](docs/migrations.md).
 
 4. Start the three apps, each in its own terminal:
 
@@ -195,6 +197,7 @@ The integration tests need the whole app running, and make and then delete throw
 | Command | What it does |
 |---|---|
 | `npm run infra:down` | Stops Postgres, ClickHouse, Kafka, Redis and Mailpit. Data is kept. |
+| `npm run db:migrate` | Brings the Postgres and ClickHouse tables up to date. Safe to run any time: it applies only what is missing. |
 | `npm run db:studio` | Opens a browser view of the Postgres data |
 | `npm run projects:claim -- you@example.com` | Gives projects made before login existed to one account |
 | `npm run accounts:invite -- you@example.com` | Invites someone to make an account, for example the first one on a new server. Prints the link and emails it. |

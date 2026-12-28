@@ -5,11 +5,13 @@
 // It starts its own Postgres, ClickHouse and SeaweedFS (standing in for S3), fills the databases
 // with sample data, backs them up, deletes the databases' disks, starts them empty, restores,
 // and checks every table holds exactly what it held before. Your normal databases are not used.
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { createClient } from '@clickhouse/client';
+import { migratePostgres } from '../../packages/db/src/migrate';
+import { migrateClickHouse } from '../../apps/worker/src/migrate';
 
 const FILE = path.join(__dirname, 'docker-compose.test.yml');
-const ROOT = path.join(__dirname, '..', '..');
 
 function compose(...args: string[]) {
     return execFileSync('docker', ['compose', '-f', FILE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -44,13 +46,14 @@ function fingerprint() {
     return result;
 }
 
-function seed() {
-    // Postgres gets TraceLens's real tables, then a user, project, key, prompts and a dataset
-    execSync('npx prisma db push --schema packages/db/prisma/schema.prisma --skip-generate', {
-        cwd: ROOT,
-        stdio: 'ignore',
-        env: { ...process.env, DATABASE_URL: 'postgresql://postgres:backup-test-postgres@127.0.0.1:15433/llm_obs' },
-    });
+async function seed() {
+    // Both databases get TraceLens's real tables from its migrations, whose records are backed up too
+    await migratePostgres({ databaseUrl: 'postgresql://postgres:backup-test-postgres@127.0.0.1:15433/llm_obs', log: () => {} });
+    const clickhouse = createClient({ url: 'http://127.0.0.1:18124', database: 'llm_obs', password: 'backup-test-clickhouse' });
+    await migrateClickHouse(clickhouse, undefined, () => {});
+    await clickhouse.close();
+
+    // Postgres: a user, project, key, prompts and a dataset
     psql(`
         INSERT INTO "User" (id, email, "passwordHash") VALUES ('u1', 'backup-test@example.test', 'not-a-real-hash');
         INSERT INTO "Project" (id, name, "userId", "updatedAt", "retentionDays") VALUES ('p1', 'Backup test', 'u1', now(), 30);
@@ -77,7 +80,7 @@ async function main() {
     compose('build', 'backup');
     compose('up', '-d', '--wait', 'postgres', 'clickhouse', 's3');
 
-    seed();
+    await seed();
     const before = fingerprint();
     for (const [table, value] of Object.entries(before)) console.log(`  ${table}: ${value}`);
 
@@ -95,9 +98,9 @@ async function main() {
     compose('rm', '--stop', '--force', '--volumes', 'postgres', 'clickhouse');
     compose('up', '-d', '--wait', 'postgres', 'clickhouse');
     const tables = psql("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'");
-    const traces = ch('SELECT count() FROM llm_obs.traces');
-    console.log(`Postgres tables: ${tables}. ClickHouse traces: ${traces}`);
-    if (tables !== '0' || traces !== '0') throw new Error('The databases were not empty');
+    const chTables = ch("SELECT count() FROM system.tables WHERE database = 'llm_obs'");
+    console.log(`Postgres tables: ${tables}. ClickHouse tables: ${chTables}`);
+    if (tables !== '0' || chTables !== '0') throw new Error('The databases were not empty');
 
     let refused = false;
     try {

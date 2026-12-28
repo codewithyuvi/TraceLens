@@ -5,6 +5,9 @@ import { createTransport } from 'nodemailer';
 const transport = process.env.SMTP_URL ? createTransport(process.env.SMTP_URL) : null;
 const FROM = process.env.EMAIL_FROM || 'TraceLens <no-reply@localhost>';
 
+// False when emails are only printed (development) or dropped (production without SMTP_URL)
+export const canSendEmail = () => transport !== null;
+
 export interface Email {
     to: string;
     subject: string;

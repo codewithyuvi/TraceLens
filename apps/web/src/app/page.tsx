@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { getCurrentUser } from '@/lib/auth';
+import { signupMode, signupPolicy } from '@/lib/invites';
 import s from './landing.module.css';
 
 // The trace in the product view is a made-up example. Keep the other claims true to the app.
 export default async function LandingPage() {
     const user = await getCurrentUser();
-    const signupOpen = process.env.ALLOW_SIGNUP !== 'false';
+    // Whether a visitor can start making an account without an invite
+    const signupOpen = signupMode(signupPolicy()) !== 'closed';
 
     const main = user
         ? { href: '/traces', label: 'Open dashboard' }

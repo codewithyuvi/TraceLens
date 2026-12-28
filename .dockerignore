@@ -1,0 +1,14 @@
+# Only the source goes into the build: no installed packages, builds, secrets or Git history
+**/node_modules
+**/.next
+**/dist
+**/out
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env.*
+!.env.example
+packages/sdk-python
+**/__pycache__
+*.log

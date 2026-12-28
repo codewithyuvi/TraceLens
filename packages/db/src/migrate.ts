@@ -10,7 +10,8 @@ import { PrismaClient } from '@prisma/client';
 // data stops it instead), and marked as having it. Then the newer migrations run as usual.
 
 export const FIRST_MIGRATION = '20261228000000_init';
-const PRISMA_DIR = path.resolve(__dirname, '../prisma');
+// In the Docker image the migrations sit beside the bundled code, so the image says where
+const PRISMA_DIR = process.env.TRACELENS_PRISMA_DIR || path.resolve(__dirname, '../prisma');
 const PRISMA_CLI = require.resolve('prisma/build/index.js');
 
 interface Options {

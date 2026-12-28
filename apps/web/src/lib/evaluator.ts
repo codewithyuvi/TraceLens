@@ -132,7 +132,14 @@ export async function runEvaluation(opts: {
     if (!found) throw new EvalError(`Evals work with OpenAI and Gemini models. "${prompt.model}" is neither.`);
     const { provider, model } = found;
     const { userId } = prompt.project;
-    const apiKey = userId && (await getProviderKey(userId, provider));
+    let apiKey: string | null = null;
+    try {
+        apiKey = userId ? await getProviderKey(userId, provider) : null;
+    } catch (err) {
+        // Saved with an ENCRYPTION_KEY this server no longer has (see docs/passwords.md)
+        console.error('[evals] Could not read a saved provider key:', (err as Error).message);
+        throw new EvalError(`Your saved ${PROVIDERS[provider].name} key can't be read anymore. Save it again in Settings.`);
+    }
     if (!apiKey) {
         throw new EvalError(`Add your ${PROVIDERS[provider].name} key in Settings to run evals with ${model}.`);
     }

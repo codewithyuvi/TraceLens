@@ -5,6 +5,8 @@ export const brokers = (process.env.KAFKA_BROKERS || '127.0.0.1:9092').split(','
 export const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
 // Events the worker could not read or save wait here until they are replayed
 export const deadLetterTopic = process.env.KAFKA_DEAD_LETTER_TOPIC || `${topic}-dead-letter`;
+// Workers in the same group share the partitions; a separate group reads every event again
+export const consumerGroup = process.env.KAFKA_CONSUMER_GROUP || 'llm-obs-worker-group';
 
 // How many copies of each event Kafka keeps, on different brokers, and how many must be saved
 // before a write is confirmed. 1 and 1 suit one broker on one machine; production uses 3 and 2,

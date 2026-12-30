@@ -20,8 +20,9 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
     npm ci --ignore-scripts
 COPY packages/db packages/db
 COPY apps/worker apps/worker
-# One JavaScript file each for the worker and the migrations, with everything but Prisma inside
-RUN npx esbuild apps/worker/src/index.ts apps/worker/src/migrate-all.ts \
+# One JavaScript file each for the worker, the migrations and the dead-letter command, with everything
+# but Prisma inside
+RUN npx esbuild apps/worker/src/index.ts apps/worker/src/migrate-all.ts apps/worker/src/dead-letters.ts \
       --bundle --platform=node --target=node24 --outdir=out \
       --external:@prisma/client --external:prisma --log-level=warning
 

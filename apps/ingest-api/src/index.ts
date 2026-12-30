@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { checkSecrets, hashApiKey, healthReport, prisma, probe } from '@llm-obs/db';
 import { connectKafka, kafkaAnswers, publishEvents } from './kafka';
+import { countEvents, countKafkaFailure, countRequests, registry } from './metrics';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
 import { trustProxy } from './proxy';
 import { connectRedis, redisState } from './redis';
@@ -27,6 +28,9 @@ const store = redis && redisStore(redis);
 // Per client address, checked before the body is read or the key is looked up,
 // so floods of invalid requests stay cheap
 const takeIpSlot = createSharedRateLimiter({ name: 'ip', limit: limitFromEnv(process.env.INGEST_IP_RATE_LIMIT, 2400), store });
+
+// First, so every answer is counted, including ones the IP limit turns away
+app.use(countRequests);
 
 app.use('/v1', async (req, res, next) => {
     const retryAfter = await takeIpSlot(req.ip ?? 'unknown');
@@ -103,6 +107,11 @@ app.get('/health', async (_req, res) => {
     res.status(code).set('Cache-Control', 'no-store').json({ ...body, redis: redisState(redis) });
 });
 
+// Numbers for Prometheus (docs/monitoring.md)
+app.get('/metrics', async (_req, res) => {
+    res.set('Content-Type', registry.contentType).send(await registry.metrics());
+});
+
 // The live version of a prompt
 app.get('/v1/prompts/:name', requireProject, async (req, res) => {
     const name = String(req.params.name);
@@ -147,8 +156,10 @@ app.post('/v1/traces', requireProject, async (req, res) => {
         const valid = events as TraceEvent[];
         // Redact before queuing, so secrets never reach Kafka or ClickHouse
         await publishEvents(projectId, REDACT ? valid.map(redactEvent) : valid);
+        countEvents('sdk', valid.length);
         res.status(202).json({ accepted: events.length });
     } catch (err) {
+        countKafkaFailure();
         console.error('[ingest-api] Failed to publish to Kafka:', err);
         res.status(500).json({ error: 'Failed to enqueue events' });
     }
@@ -185,7 +196,9 @@ app.post(
         try {
             const events = spansToEvents(spans);
             if (events.length > 0) await publishEvents(res.locals.projectId, REDACT ? events.map(redactEvent) : events);
+            countEvents('otel', events.length);
         } catch (err) {
+            countKafkaFailure();
             console.error('[ingest-api] Failed to publish OpenTelemetry spans:', err);
             // 503 tells exporters to send it again later
             res.status(503).json({ error: 'Failed to enqueue spans' });

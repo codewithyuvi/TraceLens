@@ -73,7 +73,7 @@
 
 ## What is reachable
 
-- **From the internet:** only Caddy, on ports 80 and 443. Plain HTTP is sent to HTTPS, and browsers are told to keep using HTTPS for the domain (HSTS). `/v1/` goes to the ingest API, and everything else to the web app.
+- **From the internet:** only Caddy, on ports 80 and 443. Plain HTTP is sent to HTTPS, and browsers are told to keep using HTTPS for the domain (HSTS). `/v1/` goes to the ingest API, `/grafana/` to Grafana when monitoring is on, and everything else to the web app. The apps' numbers for Prometheus are not passed on.
 - **Nothing else is published.** The databases, Kafka, Redis, the worker and the migrations sit on a private Docker network, with no way in from outside and no way out to the internet. The web app and the ingest API are on it too, and also on a second network Caddy uses. The web app needs that second network to call OpenAI and Gemini and to send email.
 - **The sign-in cookie** is `Secure` and `HttpOnly`, so browsers send it only over HTTPS and page scripts can't read it.
 
@@ -116,15 +116,19 @@ docker builder prune -f
 | Invite someone | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/invite.js them@example.com` |
 | Re-encrypt saved keys after changing `ENCRYPTION_KEY` | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/rotate-encryption-key.js` ([when](passwords.md#change-encryption_key)) |
 | Scheduled backups | Set the `BACKUP_` settings, then `docker compose -f docker-compose.prod.yml --profile backup up -d`. See [backups.md](backups.md). |
+| Monitoring and alerts | Set `GRAFANA_ADMIN_PASSWORD` and `ALERT_EMAIL` or `ALERT_SLACK_WEBHOOK_URL`, then `docker compose -f docker-compose.prod.yml --profile monitoring up -d`. See [monitoring.md](monitoring.md). |
+| List events the worker couldn't save | `docker compose -f docker-compose.prod.yml exec worker node dead-letters.js`, and with `replay` to send them back once the cause is fixed |
 
 ## Check the setup
 
-`npm run docker:smoke-test` builds the images and starts everything on throwaway containers with new random passwords, as on a fresh server. Caddy serves HTTPS for `localhost` with its own certificate, and the test trusts only that certificate, so it checks it as a browser would. The test then checks:
+`npm run docker:smoke-test` builds the images and starts everything on throwaway containers with new random passwords, as on a fresh server, with monitoring on. Caddy serves HTTPS for `localhost` with its own certificate, and the test trusts only that certificate, so it checks it as a browser would. The test then checks:
 
 - plain HTTP is sent to HTTPS;
 - only Caddy is reachable from outside, and the databases are on the private network;
 - the sign-in cookie is `Secure`;
 - the invite command makes the first account;
-- a trace sent over HTTPS shows up in the web app.
+- a trace sent over HTTPS shows up in the web app;
+- Prometheus counted the trace, and Grafana, at `/grafana/`, asks for a login and shows the dashboard;
+- with the worker stopped, the `TraceLensWorkerDown` alert fires and reaches Alertmanager.
 
 At the end it removes the containers and their data. It needs Node.js and the packages installed (`npm install`), and it runs in CI on every pull request.

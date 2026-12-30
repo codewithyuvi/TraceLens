@@ -3,10 +3,11 @@
 //   npm run docker:smoke-test
 //
 // Builds the images and starts everything with new random passwords, as on a fresh server, with
-// Caddy serving HTTPS for localhost. Checks that only Caddy can be reached and that the databases
-// are on the private network. Then makes the first account with the invite command, creates a
-// project, sends a trace over HTTPS and waits for the web app to show it. Removes the containers
-// and their data at the end.
+// Caddy serving HTTPS for localhost and the monitoring profile on. Checks that only Caddy can be
+// reached and that the databases are on the private network. Then makes the first account with the
+// invite command, creates a project, sends a trace over HTTPS and waits for the web app to show it.
+// Checks that Prometheus has the apps' numbers and Grafana shows them, then stops the worker and
+// waits for the alert. Removes the containers and their data at the end.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -31,7 +32,9 @@ function run(command: string, args: string[]) {
     }
 }
 
-const compose = (...args: string[]) => run('docker', ['compose', '-f', path.join(ROOT, 'docker-compose.prod.yml'), '-p', PROJECT, '--env-file', envFile, ...args]);
+const compose = (...args: string[]) =>
+    run('docker', ['compose', '-f', path.join(ROOT, 'docker-compose.prod.yml'), '-p', PROJECT, '--env-file', envFile, '--profile', 'monitoring', ...args]);
+const grafanaPassword = hex(12);
 
 // Caddy makes its own certificate authority for localhost. Requests trust only it, so they check
 // the certificate as a browser would for a real domain.
@@ -81,6 +84,20 @@ async function readCaddyAuthority() {
     throw new Error("Caddy's certificate authority did not appear");
 }
 
+// Asks Prometheus, inside the private network
+function prometheus(query: string): { metric: Record<string, string>; value: [number, string] }[] {
+    const out = compose('exec', '-T', 'prometheus', 'wget', '-qO-', `http://127.0.0.1:9090/api/v1/query?query=${encodeURIComponent(query)}`);
+    return JSON.parse(out).data.result;
+}
+
+async function waitFor(seconds: number, ready: () => boolean | Promise<boolean>) {
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; ) {
+        if (await ready()) return true;
+        await new Promise((r) => setTimeout(r, 5000));
+    }
+    return ready();
+}
+
 function check(ok: unknown, what: string) {
     if (!ok) throw new Error(what);
     console.log(`  ok  ${what}`);
@@ -97,6 +114,7 @@ async function main() {
             `APP_URL=${SITE}`,
             'TRACELENS_HTTP_PORT=13080',
             'TRACELENS_HTTPS_PORT=13443',
+            `GRAFANA_ADMIN_PASSWORD=${grafanaPassword}`,
         ].join('\n') + '\n'
     );
 
@@ -116,8 +134,8 @@ async function main() {
     check(published.length === 1 && published[0] === 'caddy', `only Caddy can be reached from outside (published: ${published.join(', ')})`);
     const isPrivate = run('docker', ['network', 'inspect', `${PROJECT}_private`, '--format', '{{.Internal}}']).trim() === 'true';
     const onEdge = run('docker', ['network', 'inspect', `${PROJECT}_edge`, '--format', '{{range .Containers}}{{.Name}} {{end}}']);
-    const exposed = ['postgres', 'clickhouse', 'kafka', 'redis', 'worker'].filter((name) => onEdge.includes(`${PROJECT}-${name}-`));
-    check(isPrivate && exposed.length === 0, `the databases, Kafka and Redis are on the private network only${exposed.length ? ` (also on edge: ${exposed.join(', ')})` : ''}`);
+    const exposed = ['postgres', 'clickhouse', 'kafka', 'redis', 'worker', 'prometheus'].filter((name) => onEdge.includes(`${PROJECT}-${name}-`));
+    check(isPrivate && exposed.length === 0, `the databases, Kafka, Redis and Prometheus are on the private network only${exposed.length ? ` (also on edge: ${exposed.join(', ')})` : ''}`);
 
     const stranger = await json(`${SITE}/api/auth/signup`, { method: 'POST', body: JSON.stringify({ email: 'stranger@example.test', password: hex(8) }) });
     check(stranger.status === 403, 'sign-up is closed to strangers');
@@ -153,6 +171,37 @@ async function main() {
     }
     check(shown, 'the trace went through Kafka and the worker, and the web app shows it');
 
+    // Monitoring (docs/monitoring.md)
+    check((await request(`${SITE}/api/metrics`)).status === 404, "the web app's numbers are not served to the internet");
+    const allUp = await waitFor(60, () => {
+        const up = prometheus('up == 1').map((r) => r.metric.job);
+        return ['ingest-api', 'worker', 'web'].every((job) => up.includes(job));
+    });
+    check(allUp, 'Prometheus reads the ingest API, the worker and the web app');
+    const counted = await waitFor(60, () => {
+        const total = (query: string) => prometheus(query).reduce((sum, r) => sum + Number(r.value[1]), 0);
+        return total('tracelens_worker_events_saved_total{table="traces"}') >= 1 && total('tracelens_ingest_requests_total{route="/v1/traces",status="202"}') >= 1;
+    });
+    check(counted, 'it counted the trace: accepted by the ingest API and saved by the worker');
+
+    const asAdmin = { Authorization: `Basic ${Buffer.from(`admin:${grafanaPassword}`).toString('base64')}` };
+    check((await request(`${SITE}/grafana/api/dashboards/uid/tracelens`)).status === 401, 'Grafana is served at /grafana/, and asks for a login');
+    const dashboard = await json(`${SITE}/grafana/api/dashboards/uid/tracelens`, { headers: asAdmin });
+    check(dashboard.status === 200 && dashboard.body.dashboard?.title === 'TraceLens', 'Grafana has the TraceLens dashboard');
+    const viaGrafana = await json(`${SITE}/grafana/api/datasources/proxy/uid/prometheus/api/v1/query?query=${encodeURIComponent('sum(tracelens_worker_consumer_reading)')}`, { headers: asAdmin });
+    check(viaGrafana.body.data?.result?.[0]?.value?.[1] === '1', "Grafana reads Prometheus, and sees the worker reading from Kafka");
+
+    // The issue's "done when": an alert fires when the worker is stopped
+    compose('stop', 'worker');
+    const stoppedAt = Date.now();
+    const fired = await waitFor(240, () => prometheus('ALERTS{alertname="TraceLensWorkerDown",alertstate="firing"}').length > 0);
+    check(fired, `the TraceLensWorkerDown alert fired ${Math.round((Date.now() - stoppedAt) / 1000)} s after the worker stopped`);
+    const received = await waitFor(60, () => {
+        const alerts = JSON.parse(compose('exec', '-T', 'alertmanager', 'wget', '-qO-', 'http://127.0.0.1:9093/api/v2/alerts'));
+        return alerts.some((a: { labels: { alertname: string } }) => a.labels.alertname === 'TraceLensWorkerDown');
+    });
+    check(received, 'Alertmanager has the alert, to send by email or Slack');
+
     console.log('\nPASSED: docker-compose.prod.yml gives a working TraceLens.');
 }
 
@@ -160,7 +209,7 @@ main()
     .catch((err) => {
         console.error(`\nFAILED: ${err instanceof Error ? err.message : err}`);
         try {
-            console.error(compose('logs', '--tail', '30', 'migrate', 'worker', 'ingest-api', 'web', 'caddy'));
+            console.error(compose('logs', '--tail', '30', 'migrate', 'worker', 'ingest-api', 'web', 'caddy', 'prometheus', 'alertmanager', 'grafana'));
         } catch {
             // Nothing to show
         }

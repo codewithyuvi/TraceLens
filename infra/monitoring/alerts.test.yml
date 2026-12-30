@@ -1,0 +1,211 @@
+# Tests for alerts.yml: made-up timelines of TraceLens's numbers, and the alerts that should fire.
+# Run with: npm run monitoring:check  (uses Prometheus's promtool in Docker)
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # The issue's "done when": an alert fires when the worker is stopped. A stopped container
+  # drops out of Prometheus's list, so its series just ends.
+  - name: the worker is stopped
+    interval: 15s
+    input_series:
+      - series: 'up{job="worker", instance="172.18.0.5:4001"}'
+        values: '1 1 1 1 1 stale'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TraceLensWorkerDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TraceLensWorkerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: No TraceLens worker is running
+              description: New traces wait in Kafka and are not saved. Check the worker with `docker compose -f docker-compose.prod.yml ps worker` and its logs.
+
+  - name: a running worker raises nothing
+    interval: 15s
+    input_series:
+      - series: 'up{job="worker", instance="172.18.0.5:4001"}'
+        values: '1x40'
+      - series: 'tracelens_worker_consumer_reading{job="worker", instance="172.18.0.5:4001"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: TraceLensWorkerDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: TraceLensWorkerNotReading
+        exp_alerts: []
+
+  - name: one of two workers stops, and the other keeps going
+    interval: 15s
+    input_series:
+      - series: 'up{job="worker", instance="172.18.0.5:4001"}'
+        values: '1 1 1 1 stale'
+      - series: 'up{job="worker", instance="172.18.0.6:4001"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TraceLensWorkerDown
+        exp_alerts: []
+
+  - name: the worker runs but stops reading from Kafka
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_consumer_reading{job="worker", instance="172.18.0.5:4001"}'
+        values: '1 1 1 1 0x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TraceLensWorkerNotReading
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: TraceLensWorkerNotReading
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The TraceLens worker is running but not reading from Kafka
+              description: It is starting, restarting or has stopped reading. Its logs say why; Kafka may be down.
+
+  - name: the ingest API is stopped
+    interval: 15s
+    input_series:
+      - series: 'up{job="ingest-api", instance="172.18.0.7:4000"}'
+        values: '1 1 1 1 1 stale'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TraceLensIngestDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The TraceLens ingest API is not running
+              description: Apps cannot send traces. Check `docker compose -f docker-compose.prod.yml ps ingest-api` and its logs.
+
+  # Lag grows by 100 events every 15 seconds: over 1000 after 2.5 minutes, firing 10 minutes later
+  - name: traces pile up in Kafka
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_consumer_lag{job="worker", instance="172.18.0.5:4001", partition="0"}'
+        values: '0+100x120'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TraceLensLagGrowing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TraceLensLagGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Traces are piling up in Kafka faster than the worker saves them
+              description: 8k events are waiting. Check that ClickHouse is healthy, or run more workers (docs/kafka.md).
+
+  - name: a large backlog that is shrinking raises nothing
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_consumer_lag{job="worker", instance="172.18.0.5:4001", partition="0"}'
+        values: '20000-100x120'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TraceLensLagGrowing
+        exp_alerts: []
+
+  - name: ClickHouse inserts keep failing
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_insert_failures_total{job="worker", instance="172.18.0.5:4001", table="traces"}'
+        values: '0+1x80'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TraceLensInsertsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: ClickHouse inserts keep failing
+              description: More than 5 inserts failed in 10 minutes. Check that ClickHouse is healthy and has disk space.
+
+  - name: one failed try that the worker recovers from raises nothing
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_insert_failures_total{job="worker", instance="172.18.0.5:4001", table="traces"}'
+        values: '0x8 1x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TraceLensInsertsFailing
+        exp_alerts: []
+
+  - name: an event goes to the dead-letter topic
+    interval: 15s
+    input_series:
+      - series: 'tracelens_worker_events_dead_lettered_total{job="worker", instance="172.18.0.5:4001"}'
+        values: '0x8 1x80'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TraceLensEventsDeadLettered
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TraceLensEventsDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Some events could not be saved and went to the dead-letter topic
+              description: See why with `docker compose -f docker-compose.prod.yml exec worker node dead-letters.js`, and add `replay` once the cause is fixed.
+      # Ten minutes later it has passed
+      - eval_time: 16m
+        alertname: TraceLensEventsDeadLettered
+        exp_alerts: []
+
+  # Half the requests fail: 10 errors and 10 successes every 15 seconds
+  - name: ingest requests fail
+    interval: 15s
+    input_series:
+      - series: 'tracelens_ingest_requests_total{job="ingest-api", instance="172.18.0.7:4000", route="/v1/traces", status="500"}'
+        values: '0+10x60'
+      - series: 'tracelens_ingest_requests_total{job="ingest-api", instance="172.18.0.7:4000", route="/v1/traces", status="202"}'
+        values: '0+10x60'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TraceLensIngestErrors
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TraceLensIngestErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: More than 5% of ingest requests are failing
+              description: 50% of requests failed in the last 5 minutes. Check Kafka and Postgres, and the ingest API's logs.
+
+  - name: a few errors in busy traffic raise nothing
+    interval: 15s
+    input_series:
+      - series: 'tracelens_ingest_requests_total{job="ingest-api", instance="172.18.0.7:4000", route="/v1/traces", status="500"}'
+        values: '0+1x60'
+      - series: 'tracelens_ingest_requests_total{job="ingest-api", instance="172.18.0.7:4000", route="/v1/traces", status="202"}'
+        values: '0+100x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TraceLensIngestErrors
+        exp_alerts: []
+
+  - name: dashboard queries keep failing
+    interval: 15s
+    input_series:
+      - series: 'tracelens_web_query_failures_total{job="web", instance="172.18.0.8:3000", query="overview"}'
+        values: '0+1x80'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TraceLensDashboardQueriesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The dashboard's ClickHouse queries keep failing
+              description: More than 5 queries failed in 10 minutes. Check that ClickHouse is healthy.

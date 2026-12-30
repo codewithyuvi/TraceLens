@@ -1,0 +1,42 @@
+# Prometheus for TraceLens (docker-compose.prod.yml, monitoring profile). Every 15 seconds it reads
+# each app's numbers and checks the alert rules in alerts.yml; firing alerts go to Alertmanager.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+# Apps are found by name, so every running copy is read, for example several workers. A stopped
+# container drops out of the list, which the alert rules treat as down.
+scrape_configs:
+  - job_name: ingest-api
+    dns_sd_configs:
+      - names: ['ingest-api']
+        type: A
+        port: 4000
+        refresh_interval: 15s
+
+  - job_name: worker
+    dns_sd_configs:
+      - names: ['worker']
+        type: A
+        port: 4001
+        refresh_interval: 15s
+
+  - job_name: web
+    metrics_path: /api/metrics
+    dns_sd_configs:
+      - names: ['web']
+        type: A
+        port: 3000
+        refresh_interval: 15s
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

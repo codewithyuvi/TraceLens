@@ -8,6 +8,18 @@
 	header @public Strict-Transport-Security "max-age=31536000"
 	header -Server
 
+	# The web app's numbers are for Prometheus, inside the server only
+	handle /api/metrics {
+		respond 404
+	}
+
+	# Grafana, with the monitoring dashboard (docs/monitoring.md). Without the monitoring profile
+	# Grafana is not running, and these addresses answer 502.
+	redir /grafana /grafana/
+	handle /grafana/* {
+		reverse_proxy grafana:3000
+	}
+
 	# The SDKs and OpenTelemetry send traces and fetch prompts here
 	handle /v1/* {
 		reverse_proxy ingest-api:4000

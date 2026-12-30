@@ -1,0 +1,90 @@
+# Alert rules for TraceLens, checked by Prometheus every 15 seconds. Firing alerts go to
+# Alertmanager, which sends them by email or Slack (docs/monitoring.md).
+# Tested by alerts.test.yml: npm run monitoring:check
+groups:
+  - name: tracelens
+    rules:
+      # A stopped container drops out of Prometheus's list, so "none found" counts as 0 too
+      - alert: TraceLensWorkerDown
+        expr: (sum(up{job="worker"}) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No TraceLens worker is running
+          description: New traces wait in Kafka and are not saved. Check the worker with `docker compose -f docker-compose.prod.yml ps worker` and its logs.
+
+      - alert: TraceLensWorkerNotReading
+        expr: max(tracelens_worker_consumer_reading) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The TraceLens worker is running but not reading from Kafka
+          description: It is starting, restarting or has stopped reading. Its logs say why; Kafka may be down.
+
+      - alert: TraceLensIngestDown
+        expr: (sum(up{job="ingest-api"}) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The TraceLens ingest API is not running
+          description: Apps cannot send traces. Check `docker compose -f docker-compose.prod.yml ps ingest-api` and its logs.
+
+      - alert: TraceLensWebDown
+        expr: (sum(up{job="web"}) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The TraceLens web app is not running
+          description: Nobody can open TraceLens. Check `docker compose -f docker-compose.prod.yml ps web` and its logs.
+
+      - alert: TraceLensLagGrowing
+        expr: sum(tracelens_worker_consumer_lag) > 1000 and sum(delta(tracelens_worker_consumer_lag[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Traces are piling up in Kafka faster than the worker saves them
+          description: "{{ $value | humanize }} events are waiting. Check that ClickHouse is healthy, or run more workers (docs/kafka.md)."
+
+      # A few failed tries are normal: the worker tries each insert again
+      - alert: TraceLensInsertsFailing
+        expr: sum(increase(tracelens_worker_insert_failures_total[10m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: ClickHouse inserts keep failing
+          description: More than 5 inserts failed in 10 minutes. Check that ClickHouse is healthy and has disk space.
+
+      - alert: TraceLensEventsDeadLettered
+        expr: sum(increase(tracelens_worker_events_dead_lettered_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Some events could not be saved and went to the dead-letter topic
+          description: See why with `docker compose -f docker-compose.prod.yml exec worker node dead-letters.js`, and add `replay` once the cause is fixed.
+
+      - alert: TraceLensIngestErrors
+        expr: |
+          sum(rate(tracelens_ingest_requests_total{status=~"5.."}[5m]))
+            / sum(rate(tracelens_ingest_requests_total[5m])) > 0.05
+          and sum(rate(tracelens_ingest_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of ingest requests are failing
+          description: "{{ $value | humanizePercentage }} of requests failed in the last 5 minutes. Check Kafka and Postgres, and the ingest API's logs."
+
+      - alert: TraceLensDashboardQueriesFailing
+        expr: sum(increase(tracelens_web_query_failures_total[10m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: The dashboard's ClickHouse queries keep failing
+          description: More than 5 queries failed in 10 minutes. Check that ClickHouse is healthy.

@@ -166,7 +166,7 @@ jobs:
   docker:
     name: Production Docker setup
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Check out the code
@@ -178,11 +178,18 @@ jobs:
           node-version: '24'
           cache: npm
 
-      # Only for the check below, which is written in TypeScript
+      # Only for the checks below, which are written in TypeScript
       - name: Install packages
         run: npm ci
 
+      # Tests the alert rules with made-up timelines, and checks the Prometheus, Alertmanager and
+      # Grafana settings (docs/monitoring.md)
+      - name: Check the monitoring settings and alert rules
+        run: npm run monitoring:check
+
       # Builds the three images and starts docker-compose.prod.yml with new passwords, as on a fresh
-      # server. Then invites the first account, sends a trace and waits for the web app to show it.
-      - name: Start TraceLens from docker-compose.prod.yml and send a trace
+      # server, with monitoring on. Then invites the first account, sends a trace and waits for the
+      # web app to show it, checks the numbers reach Prometheus and Grafana, stops the worker and
+      # waits for the alert.
+      - name: Start TraceLens from docker-compose.prod.yml, send a trace, and stop the worker
         run: npm run docker:smoke-test

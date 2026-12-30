@@ -1,4 +1,5 @@
 import { createClient } from '@clickhouse/client';
+import { timed } from './metrics';
 import type { TokenUsage } from './pricing';
 
 export const clickhouse = createClient({
@@ -62,7 +63,7 @@ const PAGE_SIZE = 50;
 const CURSOR = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})_(.+)$/;
 
 // One page of traces of the given projects, newest first. `next` is null on the last page.
-export async function getTraces(projectIds: string[], filters: TraceFilters = {}) {
+export const getTraces = timed('traces', async function getTraces(projectIds: string[], filters: TraceFilters = {}) {
     if (projectIds.length === 0) return { traces: [], next: null };
 
     const { search, status, hours, user, session, tag, before } = filters;
@@ -101,14 +102,14 @@ export async function getTraces(projectIds: string[], filters: TraceFilters = {}
     const traces = rows.slice(0, PAGE_SIZE);
     const last = traces[traces.length - 1];
     return { traces, next: rows.length > PAGE_SIZE ? `${last.timestamp}_${last.trace_id}` : null };
-}
+});
 
 const TOKEN_SUMS = `toFloat64(sum(prompt_tokens)) AS prompt_tokens,
     toFloat64(sum(completion_tokens)) AS completion_tokens,
     toFloat64(sumIf(o.total_tokens, o.prompt_tokens + o.completion_tokens = 0)) AS unsplit_tokens`;
 
 // Tokens per model for each of the given traces
-export async function getTokenUsage(projectIds: string[], traceIds: string[]) {
+export const getTokenUsage = timed('token-usage', async function getTokenUsage(projectIds: string[], traceIds: string[]) {
     if (projectIds.length === 0 || traceIds.length === 0) return [];
     const result = await clickhouse.query({
         query: `SELECT trace_id, model, ${TOKEN_SUMS} FROM observations AS o FINAL
@@ -118,11 +119,11 @@ export async function getTokenUsage(projectIds: string[], traceIds: string[]) {
         format: 'JSONEachRow',
     });
     return result.json<TokenUsage & { trace_id: string }>();
-}
+});
 
 // Requests and tokens of the last days, today included, or of the last 24 hours when days is 1.
 // A bucket is one local day ("2026-12-17") or hour ("2026-12-17 09").
-export async function getOverview(projectIds: string[], days: number, tz: string) {
+export const getOverview = timed('overview', async function getOverview(projectIds: string[], days: number, tz: string) {
     if (projectIds.length === 0) return { traces: [], usage: [] };
     const hourly = days === 1;
     const bucket = (column: string) =>
@@ -153,7 +154,7 @@ export async function getOverview(projectIds: string[], days: number, tz: string
         traces: await traces.json<{ bucket: string; requests: number; errors: number; latency_ms: number }>(),
         usage: await usage.json<TokenUsage & { bucket: string; calls: number }>(),
     };
-}
+});
 
 export async function deleteProjectTraces(projectId: string) {
     for (const table of ['traces', 'observations']) {
@@ -165,7 +166,7 @@ export async function deleteProjectTraces(projectId: string) {
 }
 
 // Fetch a single trace and all its observations (spans/generations)
-export async function getTraceById(projectIds: string[], traceId: string) {
+export const getTraceById = timed('trace', async function getTraceById(projectIds: string[], traceId: string) {
     if (projectIds.length === 0) return { trace: null, observations: [] };
     const traceRes = await clickhouse.query({
         query: `SELECT * FROM traces FINAL
@@ -187,4 +188,4 @@ export async function getTraceById(projectIds: string[], traceId: string) {
     const observations = await obsRes.json<ObservationRecord>();
 
     return { trace, observations };
-}
+});

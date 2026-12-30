@@ -217,6 +217,7 @@ The integration tests need the whole app running, and make and then delete throw
 | `npm run dead-letters -w apps/worker -- replay` | Sends them back to be saved, once the cause is fixed. Each is replayed once; any that fail again come back. |
 | `npm run docker:smoke-test` | Checks that `docker-compose.prod.yml` gives a working TraceLens, on throwaway containers ([more](docs/deploy.md#check-the-setup)) |
 | `docker compose run --rm backup backup` | Backs up Postgres and ClickHouse now. See [docs/backups.md](docs/backups.md) for scheduled backups and restores. |
+| `npm run monitoring:check` | Tests the alert rules and checks the monitoring settings, with Docker. See [docs/monitoring.md](docs/monitoring.md). |
 
 ## Settings
 
@@ -242,6 +243,9 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `WORKER_HEALTH_PORT` | Where the worker answers health checks (4001) |
 | `KAFKA_CONSUMER_GROUP` | Workers in the same group share the events (`llm-obs-worker-group`). Give each separate TraceLens setup on one Kafka its own. |
 | `BACKUP_S3_*`, `BACKUP_SCHEDULE`, `BACKUP_KEEP_DAYS` | Where and when Postgres and ClickHouse are backed up, and for how long. See [docs/backups.md](docs/backups.md). |
+| `GRAFANA_ADMIN_PASSWORD` | With monitoring on: the password of Grafana's `admin` account. See [docs/monitoring.md](docs/monitoring.md). |
+| `ALERT_EMAIL`, `ALERT_SLACK_WEBHOOK_URL` | With monitoring on: where alerts are sent, by email through `SMTP_URL` and to a Slack channel |
+| `PROMETHEUS_RETENTION` | With monitoring on: how long the numbers are kept (`30d`) |
 
 ## Health checks
 
@@ -258,6 +262,16 @@ For Docker, load balancers and monitoring. Each answers `200` when everything it
 ```
 
 Each check gives up after 2 seconds, so a stuck database can't make the health check hang. They pass again on their own once the database is back. While the worker starts, or reconnects after Kafka went away, `kafka` is `starting` or `restarting`.
+
+## Monitoring and alerts
+
+Each app also records numbers for Prometheus: events waiting in Kafka, events saved and failed, ingest requests by status, and query times. In production, the `monitoring` profile adds Prometheus, Alertmanager and Grafana: a dashboard at `/grafana/`, and alerts by email or Slack when the worker stops, events pile up, inserts fail or errors jump. See [docs/monitoring.md](docs/monitoring.md).
+
+| App | Numbers, locally |
+|---|---|
+| Ingest API | `http://localhost:4000/metrics` |
+| Worker | `http://localhost:4001/metrics` |
+| Web app | `http://localhost:3002/api/metrics` |
 
 ## Contributing
 

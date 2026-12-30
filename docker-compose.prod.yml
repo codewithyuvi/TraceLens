@@ -257,6 +257,91 @@ services:
     # The edge network lets it reach the backup storage
     networks: [private, edge]
 
+  # Monitoring, off unless asked for (docs/monitoring.md):
+  #   docker compose -f docker-compose.prod.yml --profile monitoring up -d
+  # Prometheus reads each app's numbers every 15 seconds and checks the alert rules, Alertmanager
+  # sends the alerts by email or Slack, and Grafana shows the dashboard at https://TRACELENS_DOMAIN/grafana/.
+  # Set GRAFANA_ADMIN_PASSWORD, and ALERT_EMAIL or ALERT_SLACK_WEBHOOK_URL, in .env first.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    # Reads the apps on the private network; nothing outside reaches it
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    # Writes its settings from the ALERT_ values below, then starts
+    entrypoint: ["/bin/sh", "/etc/alertmanager/start.sh"]
+    environment:
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    volumes:
+      - ./infra/monitoring/alertmanager.sh:/etc/alertmanager/start.sh:ro
+      - alertmanager_data:/alertmanager
+    # The edge network lets it send email and Slack messages
+    networks: [private, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    # Refuses to start without a password, rather than with Grafana's default one
+    entrypoint: ["/bin/sh", "-c", "[ -n \"$$GF_SECURITY_ADMIN_PASSWORD\" ] || { echo 'Set GRAFANA_ADMIN_PASSWORD in .env (docs/monitoring.md)'; exit 1; }; exec /run.sh"]
+    environment:
+      # Used when Grafana first starts; docs/monitoring.md says how to change it later
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_SERVER_ROOT_URL: ${APP_URL:-https://${TRACELENS_DOMAIN}}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_THEME: light
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/tracelens.json
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    # Reached through Caddy, on the edge network; reads Prometheus on the private one
+    networks: [private, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
 networks:
   # The databases, Kafka, Redis and the apps: no way in from outside, and no way out
   private:
@@ -270,3 +355,6 @@ volumes:
   kafka_data:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

@@ -1,11 +1,14 @@
 import http from 'node:http';
-import { Kafka, logLevel, type Consumer } from 'kafkajs';
+import { Kafka, logLevel, type Admin, type Consumer } from 'kafkajs';
 import { healthReport, probe } from '@llm-obs/db';
 import { clickhouse } from './clickhouse';
-import { brokers } from './kafka';
+import { brokers, consumerGroup, topic } from './kafka';
+import { lagFrom } from './lag';
+import { consumerReading, registry, setLagReader } from './metrics';
 
 // GET http://localhost:4001/health: 200 when the worker is reading from Kafka and can reach
-// ClickHouse, 503 when not. For Docker and monitoring; the worker serves nothing else.
+// ClickHouse, 503 when not. For Docker and monitoring.
+// GET http://localhost:4001/metrics: the worker's numbers for Prometheus (docs/monitoring.md).
 export const HEALTH_PORT = Number(process.env.WORKER_HEALTH_PORT || 4001);
 
 // Its own Kafka client that gives up at once, so a check is quick and a stopped broker does not fill the log
@@ -19,11 +22,12 @@ const admin = new Kafka({
 }).admin();
 let connected: Promise<void> | null = null;
 
-async function brokerAnswers() {
+// Runs one request on that client, connecting first
+async function withAdmin<T>(request: (admin: Admin) => Promise<T>) {
     connected ??= admin.connect();
     try {
         await connected;
-        await admin.describeCluster();
+        return await request(admin);
     } catch (err) {
         // Start afresh next time, once the broker is back
         connected = null;
@@ -32,21 +36,37 @@ async function brokerAnswers() {
     }
 }
 
+const brokerAnswers = () => withAdmin((a) => a.describeCluster());
+
+// Events waiting for this worker group, per partition, for the lag figure
+const readLag = () =>
+    withAdmin(async (a) => {
+        const [ends, [group]] = await Promise.all([
+            a.fetchTopicOffsets(topic),
+            a.fetchOffsets({ groupId: consumerGroup, topics: [topic] }),
+        ]);
+        return lagFrom(ends, group?.partitions ?? []);
+    });
+
 export function startHealthServer(consumer: Consumer, port = HEALTH_PORT) {
     // 'ok' once the consumer has joined its group and been given partitions
     let consumerState = 'starting';
-    consumer.on(consumer.events.GROUP_JOIN, () => {
-        consumerState = 'ok';
-    });
-    consumer.on(consumer.events.CRASH, (event) => {
-        consumerState = event.payload.restart ? 'restarting' : 'stopped';
-    });
-    consumer.on(consumer.events.STOP, () => {
-        consumerState = 'stopped';
-    });
+    const setState = (state: string) => {
+        consumerState = state;
+        consumerReading.set(state === 'ok' ? 1 : 0);
+    };
+    consumer.on(consumer.events.GROUP_JOIN, () => setState('ok'));
+    consumer.on(consumer.events.CRASH, (event) => setState(event.payload.restart ? 'restarting' : 'stopped'));
+    consumer.on(consumer.events.STOP, () => setState('stopped'));
+    setLagReader(readLag);
 
     const server = http.createServer(async (req, res) => {
-        if (req.method !== 'GET' || req.url?.split('?')[0] !== '/health') {
+        const path = req.url?.split('?')[0];
+        if (req.method === 'GET' && path === '/metrics') {
+            res.writeHead(200, { 'Content-Type': registry.contentType }).end(await registry.metrics());
+            return;
+        }
+        if (req.method !== 'GET' || path !== '/health') {
             res.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Not found' }));
             return;
         }

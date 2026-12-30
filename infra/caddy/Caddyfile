@@ -8,6 +8,11 @@
 	header @public Strict-Transport-Security "max-age=31536000"
 	header -Server
 
+	# The web app's numbers are for Prometheus, inside the server only
+	handle /api/metrics {
+		respond 404
+	}
+
 	# The SDKs and OpenTelemetry send traces and fetch prompts here
 	handle /v1/* {
 		reverse_proxy ingest-api:4000

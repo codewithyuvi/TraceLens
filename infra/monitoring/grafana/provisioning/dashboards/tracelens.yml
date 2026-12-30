@@ -1,0 +1,11 @@
+# Loads the TraceLens dashboard from infra/monitoring/grafana/dashboards. Changes made in
+# Grafana are not kept: edit the file instead (docs/monitoring.md).
+apiVersion: 1
+
+providers:
+  - name: TraceLens
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

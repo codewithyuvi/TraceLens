@@ -11,6 +11,7 @@ import {
     startErrorTracking,
     withRequestId,
 } from '@llm-obs/db';
+import { forwardEnvelope, TunnelError } from './error-tunnel';
 import { connectKafka, kafkaAnswers, publishEvents } from './kafka';
 import { countEvents, countKafkaFailure, countRequests, registry } from './metrics';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
@@ -64,9 +65,12 @@ app.use('/v1', async (req, res, next) => {
     next();
 });
 
-// OpenTelemetry exports are read by their own route, which also accepts binary protobuf
+// Where the worker sends its error reports (SENTRY_TUNNEL); see error-tunnel.ts
+const ERROR_REPORTS_PATH = '/internal/error-reports';
+
+// OpenTelemetry exports and error reports are read by their own routes, which take other formats
 const parseJson = express.json({ limit: '2mb' });
-app.use((req, res, next) => (req.path.startsWith('/v1/otel/') ? next() : parseJson(req, res, next)));
+app.use((req, res, next) => (req.path.startsWith('/v1/otel/') || req.path === ERROR_REPORTS_PATH ? next() : parseJson(req, res, next)));
 
 // Requests per minute that one project may send
 const takeProjectSlot = createSharedRateLimiter({ name: 'project', limit: limitFromEnv(process.env.INGEST_RATE_LIMIT, 1200), store });
@@ -133,6 +137,22 @@ app.get('/health', async (_req, res) => {
 // Numbers for Prometheus (docs/monitoring.md)
 app.get('/metrics', async (_req, res) => {
     res.set('Content-Type', registry.contentType).send(await registry.metrics());
+});
+
+// Error reports from the worker, passed on to the tracker at SENTRY_DSN (docs/logs.md). Outside
+// /v1/, so Caddy doesn't make it public.
+app.post(ERROR_REPORTS_PATH, express.raw({ type: () => true, limit: '5mb' }), async (req, res) => {
+    try {
+        res.status(await forwardEnvelope(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), process.env.SENTRY_DSN?.trim())).end();
+    } catch (err) {
+        if (err instanceof TunnelError) {
+            res.status(err.status).json({ error: err.message });
+            return;
+        }
+        // Not reported itself, as the tracker is what can't be reached
+        log.warn('Could not pass an error report on to the tracker', { err, report: false });
+        res.status(502).json({ error: 'The tracker could not be reached' });
+    }
 });
 
 // The live version of a prompt

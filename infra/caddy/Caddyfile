@@ -8,6 +8,10 @@
 	header @public Strict-Transport-Security "max-age=31536000"
 	header -Server
 
+	# Each request gets an id, replacing any the client sent. The apps put it in their logs and
+	# error reports, and send it back in X-Request-Id, so a user can quote it (docs/logs.md).
+	request_header X-Request-Id {http.request.uuid}
+
 	# The web app's numbers are for Prometheus, inside the server only
 	handle /api/metrics {
 		respond 404

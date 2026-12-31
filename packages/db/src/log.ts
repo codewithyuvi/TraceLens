@@ -38,16 +38,21 @@ export const requestIdFrom = (header: string | null | undefined) => (header && I
 
 // ---------- Error tracker ----------
 
-let tracking = false;
+// Asked of Sentry itself, not kept here: Next.js can load this file more than once, and the copy
+// that started tracking may not be the one that reports.
+const tracking = () => Sentry.isInitialized();
 
 // Starts sending errors to the tracker at SENTRY_DSN, if set. Returns whether it did.
 export function startErrorTracking(service: string) {
     const dsn = process.env.SENTRY_DSN?.trim();
-    if (!dsn || tracking) return tracking;
+    if (!dsn || tracking()) return tracking();
     Sentry.init({
         dsn,
         environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
         release: process.env.SENTRY_RELEASE || undefined,
+        // Sends reports through another app when this one can't reach the internet, as the
+        // worker does through the ingest API in docker-compose.prod.yml
+        tunnel: process.env.SENTRY_TUNNEL?.trim() || undefined,
         // Only the error, its stack and the details we add. Requests hold API keys, and traces can
         // hold personal data, so no headers, cookies, bodies, queries or variable values are sent.
         dataCollection: {
@@ -65,15 +70,14 @@ export function startErrorTracking(service: string) {
         },
         initialScope: { tags: { service } },
     });
-    tracking = true;
     return true;
 }
 
 // Sends the reports still waiting, before the app exits
-export const flushErrorReports = (timeoutMs = 2000) => (tracking ? Sentry.flush(timeoutMs) : Promise.resolve(true));
+export const flushErrorReports = (timeoutMs = 2000) => (tracking() ? Sentry.flush(timeoutMs) : Promise.resolve(true));
 
 function report(message: string, fields: LogFields) {
-    if (!tracking || fields.report === false) return;
+    if (!tracking() || fields.report === false) return;
     const { err, requestIds, report: _report, ...extra } = fields;
     Sentry.withScope((scope) => {
         const ids = requestIds?.length ? [...new Set(requestIds)] : [currentRequestId()].filter((id): id is string => !!id);

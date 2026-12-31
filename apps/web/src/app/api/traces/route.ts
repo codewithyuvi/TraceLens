@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTokenUsage, getTraces } from '@/lib/clickhouse';
 import { getCurrentUser, getOwnedProjectIds, unauthorized } from '@/lib/auth';
 import { costOf, getPrices } from '@/lib/pricing';
+import { log } from '@/lib/log';
 
 export async function GET(req: NextRequest) {
     try {
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
         }));
         return NextResponse.json({ traces, next: page.next });
     } catch (err) {
-        console.error('[api/traces] Error:', err);
+        await log.error('Could not load traces', { err });
         return NextResponse.json({ error: 'Failed to fetch traces' }, { status: 500 });
     }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@llm-obs/db';
 import { getCurrentUser, notFound, unauthorized } from '@/lib/auth';
 import { deleteProjectTraces } from '@/lib/clickhouse';
+import { log } from '@/lib/log';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -53,7 +54,7 @@ export async function DELETE(_req: NextRequest, context: Context) {
         await prisma.project.delete({ where: { id } });
         return NextResponse.json({ ok: true });
     } catch (err) {
-        console.error('[api/projects/[id]] Delete failed:', err);
+        await log.error('Could not delete a project', { err });
         return NextResponse.json({ error: 'Failed to delete the project' }, { status: 500 });
     }
 }

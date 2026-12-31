@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@llm-obs/db';
 import { getCurrentUser, isEmail, unauthorized } from '@/lib/auth';
 import { createInvite, INVITES_PER_DAY, sendInviteEmail } from '@/lib/invites';
+import { log } from '@/lib/log';
 
 // The invites this user sent that can still be used
 export async function GET() {
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
         await sendInviteEmail(email, result.token, user.email);
     } catch (err) {
         // No email went out, so no one can use this invite: remove it, so they can try again now
-        console.error('[web] Could not send an invite:', err);
+        await log.error('Could not send an invite', { err });
         await prisma.invite.delete({ where: { id: result.id } }).catch(() => {});
         return NextResponse.json({ error: 'Could not send the email. Try again later.' }, { status: 502 });
     }

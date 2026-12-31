@@ -3,6 +3,7 @@ import { prisma } from '@llm-obs/db';
 import { getCurrentUser, unauthorized } from '@/lib/auth';
 import { saveProviderKey } from '@/lib/provider-keys';
 import { isProviderId, PROVIDERS } from '@/lib/providers';
+import { log } from '@/lib/log';
 
 // Which keys are saved. The keys themselves never go to the browser.
 export async function GET() {
@@ -45,7 +46,7 @@ export async function PUT(req: NextRequest) {
         await saveProviderKey(user.id, body.provider, key);
         return NextResponse.json({ ok: true });
     } catch (err) {
-        console.error('[api/provider-keys] Save failed:', err);
+        await log.error('Could not save a provider key', { err });
         return NextResponse.json({ error: 'The server could not save the key.' }, { status: 500 });
     }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getTraceById } from '@/lib/clickhouse';
 import { getCurrentUser, getOwnedProjectIds, unauthorized } from '@/lib/auth';
 import { costOf, getPrices } from '@/lib/pricing';
+import { log } from '@/lib/log';
 
 export async function GET(
   _req: NextRequest,
@@ -26,7 +27,7 @@ export async function GET(
       observations: data.observations.map((o, i) => ({ ...o, spend: costOf([usage[i]], prices) })),
     });
   } catch (err) {
-    console.error('[api/traces/[id]] Error:', err);
+    await log.error('Could not load a trace', { err });
     return NextResponse.json({ error: 'Failed to fetch trace' }, { status: 500 });
   }
 }

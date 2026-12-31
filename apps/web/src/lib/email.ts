@@ -1,4 +1,5 @@
 import { createTransport } from 'nodemailer';
+import { log } from '@/lib/log';
 
 // Sends email through SMTP_URL, for example smtp://user:password@smtp.example.com:587 (any email
 // provider gives one). Locally it points at Mailpit, which keeps every email at localhost:8025.
@@ -23,9 +24,10 @@ export async function sendEmail(email: Email) {
     // Without SMTP, a developer can still follow the link from the server's output. In production
     // the link is not printed: anyone who reads the logs could use it.
     if (process.env.NODE_ENV === 'production') {
-        console.error(`[web] Could not send "${email.subject}" to ${email.to}: SMTP_URL is not set`);
+        // Without the address: errors also go to the tracker
+        await log.error(`Could not send the email "${email.subject}": SMTP_URL is not set`);
     } else {
-        console.log(`[web] SMTP_URL is not set, so this email was not sent:\nTo: ${email.to}\nSubject: ${email.subject}\n\n${email.text}`);
+        await log.info(`SMTP_URL is not set, so this email was not sent:\nTo: ${email.to}\nSubject: ${email.subject}\n\n${email.text}`);
     }
 }
 

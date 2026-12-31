@@ -11,6 +11,7 @@ import {
     sendInviteEmail,
     signupPolicy,
 } from '@/lib/invites';
+import { log } from '@/lib/log';
 
 const EXISTS = 'An account with this email already exists';
 
@@ -52,7 +53,7 @@ async function signUp(email: string, password: string) {
         });
         await createSession(user.id);
         // The account works before the email is confirmed; a failed send must not undo it
-        await sendVerifyEmail(user).catch((err) => console.error('[web] Could not send the email check:', err));
+        await sendVerifyEmail(user).catch((err) => log.error('Could not send the email check', { err }));
         return NextResponse.json({ user: { id: user.id, email } }, { status: 201 });
     } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

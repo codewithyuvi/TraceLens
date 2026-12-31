@@ -6,8 +6,9 @@
 // Caddy serving HTTPS for localhost and the monitoring profile on. Checks that only Caddy can be
 // reached and that the databases are on the private network. Then makes the first account with the
 // invite command, creates a project, sends a trace over HTTPS and waits for the web app to show it.
-// Checks that Prometheus has the apps' numbers and Grafana shows them, then stops the worker and
-// waits for the alert. Removes the containers and their data at the end.
+// Stops ClickHouse for a moment and checks the errors reach an error tracker with their request
+// ids, the worker's too. Checks that Prometheus has the apps' numbers and Grafana shows them, then
+// stops the worker and waits for the alert. Removes the containers and their data at the end.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -35,6 +36,27 @@ function run(command: string, args: string[]) {
 const compose = (...args: string[]) =>
     run('docker', ['compose', '-f', path.join(ROOT, 'docker-compose.prod.yml'), '-p', PROJECT, '--env-file', envFile, '--profile', 'monitoring', ...args]);
 const grafanaPassword = hex(12);
+
+// A stand-in error tracker beside TraceLens, as Sentry or GlitchTip would be: it keeps the
+// reports the Sentry SDKs send, and lists them at /reports
+const TRACKER = `${PROJECT}-error-tracker`;
+const TRACKER_CODE = `
+const http = require('node:http'), zlib = require('node:zlib');
+const reports = [];
+http.createServer((req, res) => {
+  if (req.method === 'GET') return res.end(JSON.stringify(reports));
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => {
+    let body = Buffer.concat(chunks);
+    if (req.headers['content-encoding'] === 'gzip') body = zlib.gunzipSync(body);
+    const lines = body.toString().split('\\n').filter(Boolean).map((l) => JSON.parse(l));
+    for (let i = 1; i < lines.length; i += 2) if (lines[i].type === 'event') reports.push(lines[i + 1]);
+    res.end('{}');
+  });
+}).listen(9876);`;
+type Report = { tags?: Record<string, string>; contexts?: { details?: { message?: string }; requests?: { ids?: string[] } } };
+const trackerReports = (): Report[] => JSON.parse(run('docker', ['exec', TRACKER, 'wget', '-qO-', 'http://127.0.0.1:9876/reports']));
 
 // Caddy makes its own certificate authority for localhost. Requests trust only it, so they check
 // the certificate as a browser would for a real domain.
@@ -115,6 +137,9 @@ async function main() {
             'TRACELENS_HTTP_PORT=13080',
             'TRACELENS_HTTPS_PORT=13443',
             `GRAFANA_ADMIN_PASSWORD=${grafanaPassword}`,
+            // Reachable on the edge network; the worker reaches it through the ingest API
+            'SENTRY_DSN=http://smoketest@error-tracker:9876/1',
+            'SENTRY_ENVIRONMENT=smoke-test',
         ].join('\n') + '\n'
     );
 
@@ -122,6 +147,7 @@ async function main() {
     const started = Date.now();
     compose('up', '-d', '--build', '--wait', '--wait-timeout', '420');
     console.log(`Every service is healthy after ${Math.round((Date.now() - started) / 1000)} s\n`);
+    run('docker', ['run', '-d', '--name', TRACKER, '--network', `${PROJECT}_edge`, '--network-alias', 'error-tracker', 'node:24-alpine', 'node', '-e', TRACKER_CODE]);
 
     check(compose('ps', '-a', 'migrate', '--format', '{{.State}} {{.ExitCode}}').trim() === 'exited 0', 'the migrations ran and finished');
 
@@ -171,6 +197,39 @@ async function main() {
     }
     check(shown, 'the trace went through Kafka and the worker, and the web app shows it');
 
+    // Logs and error reports (docs/logs.md)
+    const given = await request(`${SITE}/api/health`, { headers: { 'X-Request-Id': 'chosen-by-the-client' } });
+    const caddyId = String(given.headers['x-request-id'] ?? '');
+    check(/^[0-9a-f-]{36}$/.test(caddyId), 'each request gets an id from Caddy, not one the client chose');
+    const ingestLogs = compose('logs', '--no-log-prefix', 'ingest-api').split('\n').filter((l) => l.startsWith('{'));
+    const jsonLine = ingestLogs.map((l) => JSON.parse(l)).find((e) => e.service === 'ingest-api' && e.level && e.time && e.msg);
+    check(jsonLine, 'the apps log JSON lines with the time, level and app');
+
+    // ClickHouse goes away: the dashboard's query fails, and so does the worker's insert
+    compose('stop', 'clickhouse');
+    const failedPage = await request(`${SITE}/api/traces?project=${project.body.project.id}`, { headers: asOwner });
+    const pageId = String(failedPage.headers['x-request-id'] ?? '');
+    const lost = await request(`${SITE}/v1/traces`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': project.body.key },
+        body: JSON.stringify({ events: [{ kind: 'trace', data: { traceId: crypto.randomUUID(), name: 'while-clickhouse-is-down', timestamp: new Date().toISOString() } }] }),
+    });
+    const lostId = String(lost.headers['x-request-id'] ?? '');
+    check(failedPage.status === 500 && lost.status === 202, 'with ClickHouse stopped, the trace list fails and a new trace is still queued');
+    let fromWeb: Report | undefined;
+    let fromWorker: Report | undefined;
+    await waitFor(90, () => {
+        const reports = trackerReports();
+        fromWeb = reports.find((r) => r.tags?.service === 'web' && r.tags?.request_id === pageId);
+        fromWorker = reports.find((r) => r.tags?.service === 'worker' && r.contexts?.requests?.ids?.includes(lostId));
+        return !!fromWeb && !!fromWorker;
+    });
+    check(fromWeb, "the web app's error reached the tracker with its request id");
+    check(fromWorker, "the worker's dead-lettered event reached the tracker through the ingest API, with the id of the request that sent it");
+    compose('start', 'clickhouse');
+    const healthy = (service: string) => compose('ps', service, '--format', '{{.Health}}').trim() === 'healthy';
+    check(await waitFor(120, () => healthy('clickhouse') && healthy('worker')), 'once ClickHouse is back, the worker is healthy again');
+
     // Monitoring (docs/monitoring.md)
     check((await request(`${SITE}/api/metrics`)).status === 404, "the web app's numbers are not served to the internet");
     const allUp = await waitFor(60, () => {
@@ -217,6 +276,11 @@ main()
     })
     .finally(() => {
         console.log('Removing the containers and their data...');
+        try {
+            run('docker', ['rm', '-f', TRACKER]);
+        } catch {
+            // It may not have started
+        }
         try {
             compose('down', '--volumes', '--remove-orphans');
         } catch (err) {

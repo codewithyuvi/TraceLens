@@ -26,6 +26,13 @@ x-kafka: &kafka
   KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
   KAFKA_MIN_INSYNC_REPLICAS: ${KAFKA_MIN_INSYNC_REPLICAS:-1}
 
+# Logs and error reports (docs/logs.md). With no SENTRY_DSN, errors are only logged.
+x-errors: &errors
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+  SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -135,7 +142,7 @@ services:
     # Reached through Caddy, on the edge network
     networks: [private, edge]
     environment:
-      <<: *kafka
+      <<: [*kafka, *errors]
       DATABASE_URL: *database-url
       INGEST_PORT: 4000
       # Caddy is the one proxy in front, so the client's address comes from it
@@ -163,9 +170,11 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      <<: [*clickhouse, *kafka]
+      <<: [*clickhouse, *kafka, *errors]
       DATABASE_URL: *database-url
       WORKER_HEALTH_PORT: 4001
+      # The private network has no way out, so error reports go through the ingest API
+      SENTRY_TUNNEL: http://ingest-api:4000/internal/error-reports
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/health"]
       interval: 10s
@@ -185,7 +194,7 @@ services:
     # Reached through Caddy. The edge network also lets it call OpenAI and Gemini, and send email.
     networks: [private, edge]
     environment:
-      <<: *clickhouse
+      <<: [*clickhouse, *errors]
       DATABASE_URL: *database-url
       APP_URL: ${APP_URL:-https://${TRACELENS_DOMAIN}}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}

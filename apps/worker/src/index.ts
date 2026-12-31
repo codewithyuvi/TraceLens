@@ -1,11 +1,15 @@
+import { checkSecrets, createLogger, flushErrorReports, startErrorTracking } from '@llm-obs/db';
 import { insertTraces, insertObservations } from './clickhouse';
-import { processBatch } from './batch';
+import { processBatch, requestIdsOf, type DeadLetter } from './batch';
 import { kafka, brokers, topic, deadLetterTopic, consumerGroup, ensureTopics, newProducer, sendDeadLetters, topicSettings } from './kafka';
 import { startRetention } from './retention';
 import { migrateClickHouse } from './migrate';
 import { startHealthServer } from './health';
 import { countBatch, timedInsert } from './metrics';
-import { checkSecrets } from '@llm-obs/db';
+
+// Errors go to the tracker at SENTRY_DSN, if set (docs/logs.md)
+startErrorTracking('worker');
+const log = createLogger('worker');
 
 const consumer = kafka.consumer({ groupId: consumerGroup });
 const producer = newProducer();
@@ -22,33 +26,53 @@ async function start() {
     await producer.connect();
     await consumer.connect();
     await consumer.subscribe({ topic, fromBeginning: true });
-    console.log(`[worker] Subscribed to topic "${topic}" on ${brokers.join(', ')}`);
+    log.info(`Subscribed to topic "${topic}" on ${brokers.join(', ')}`);
     startRetention();
 
     await consumer.run({
         eachBatch: async ({ batch }) => {
-            const result = await processBatch(batch.messages, {
-                insertTraces: saveTraces,
-                insertObservations: saveObservations,
-                deadLetter: (letters) => sendDeadLetters(producer, batch.partition, letters),
-            });
+            let result;
+            try {
+                result = await processBatch(batch.messages, {
+                    insertTraces: saveTraces,
+                    insertObservations: saveObservations,
+                    deadLetter: async (letters) => {
+                        await sendDeadLetters(producer, batch.partition, letters);
+                        reportDeadLetters(letters);
+                    },
+                });
+            } catch (err) {
+                // Kafka delivers the batch again. One batch mixes many requests: all are named.
+                log.error('A batch could not be saved or dead-lettered, and will be read again', {
+                    err,
+                    events: batch.messages.length,
+                    requestIds: requestIdsOf(batch.messages),
+                });
+                throw err;
+            }
             countBatch(result);
 
             if (result.traces > 0 || result.observations > 0) {
-                console.log(
-                    `[worker] Inserted ${result.traces} traces, ${result.observations} observations into ClickHouse`
-                );
-            }
-            if (result.dead > 0) {
-                console.error(
-                    `[worker] Sent ${result.dead} event(s) to "${deadLetterTopic}". See them with: npm run dead-letters -w apps/worker`
-                );
+                log.info(`Inserted ${result.traces} traces, ${result.observations} observations into ClickHouse`);
             }
         },
     });
 }
 
-start().catch((err) => {
-    console.error('[worker] Startup error:', err);
+// The worker handles failed events itself, so a tracker would never see them: they're reported
+// here, with why they failed and the requests they came with.
+function reportDeadLetters(letters: DeadLetter[]) {
+    const reasons = [...new Set(letters.map((l) => `could not ${l.stage}: ${l.error}`))];
+    log.error(`Sent ${letters.length} event(s) to "${deadLetterTopic}"`, {
+        events: letters.length,
+        reasons: reasons.slice(0, 10),
+        requestIds: requestIdsOf(letters.map((l) => l.message)),
+        advice: 'See them with: docker compose -f docker-compose.prod.yml exec worker node dead-letters.js',
+    });
+}
+
+start().catch(async (err) => {
+    log.error('Could not start', { err });
+    await flushErrorReports();
     process.exit(1);
 });

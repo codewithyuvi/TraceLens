@@ -7,7 +7,21 @@ export interface IncomingMessage {
     value: Buffer | null;
     offset: string;
     timestamp: string;
+    headers?: Record<string, Buffer | string | (Buffer | string)[] | undefined>;
 }
+
+// The ingest API puts the id of the request each event came in with in this header
+export const REQUEST_ID_HEADER = 'tracelens-request-id';
+
+export function requestIdOf(message: IncomingMessage) {
+    const value = message.headers?.[REQUEST_ID_HEADER];
+    return (Array.isArray(value) ? value[0] : value)?.toString() || undefined;
+}
+
+// The requests a set of messages came from, each once
+export const requestIdsOf = (messages: IncomingMessage[]) => [
+    ...new Set(messages.map(requestIdOf).filter((id): id is string => !!id)),
+];
 
 // An event the worker could not read or save, kept so it can be replayed once the cause is fixed
 export interface DeadLetter {

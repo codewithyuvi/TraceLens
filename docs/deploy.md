@@ -116,6 +116,7 @@ docker builder prune -f
 | Invite someone | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/invite.js them@example.com` |
 | Re-encrypt saved keys after changing `ENCRYPTION_KEY` | `docker compose -f docker-compose.prod.yml exec web node apps/web/scripts/rotate-encryption-key.js` ([when](passwords.md#change-encryption_key)) |
 | Scheduled backups | Set the `BACKUP_` settings, then `docker compose -f docker-compose.prod.yml --profile backup up -d`. See [backups.md](backups.md). |
+| Error tracking | Set `SENTRY_DSN` to your tracker's DSN, then `docker compose -f docker-compose.prod.yml up -d`. See [logs.md](logs.md). |
 | Monitoring and alerts | Set `GRAFANA_ADMIN_PASSWORD` and `ALERT_EMAIL` or `ALERT_SLACK_WEBHOOK_URL`, then `docker compose -f docker-compose.prod.yml --profile monitoring up -d`. See [monitoring.md](monitoring.md). |
 | List events the worker couldn't save | `docker compose -f docker-compose.prod.yml exec worker node dead-letters.js`, and with `replay` to send them back once the cause is fixed |
 
@@ -129,6 +130,8 @@ docker builder prune -f
 - the invite command makes the first account;
 - a trace sent over HTTPS shows up in the web app;
 - Prometheus counted the trace, and Grafana, at `/grafana/`, asks for a login and shows the dashboard;
+- each request gets an id from Caddy, and the apps log JSON;
+- with ClickHouse stopped, the web app's error and the worker's dead-lettered trace reach a stand-in error tracker, each with its request id;
 - with the worker stopped, the `TraceLensWorkerDown` alert fires and reaches Alertmanager.
 
 At the end it removes the containers and their data. It needs Node.js and the packages installed (`npm install`), and it runs in CI on every pull request.

@@ -1,10 +1,12 @@
 import http from 'node:http';
 import { Kafka, logLevel, type Admin, type Consumer } from 'kafkajs';
-import { healthReport, probe } from '@llm-obs/db';
+import { healthReport, probe, createLogger } from '@llm-obs/db';
 import { clickhouse } from './clickhouse';
 import { brokers, consumerGroup, topic } from './kafka';
 import { lagFrom } from './lag';
 import { consumerReading, registry, setLagReader } from './metrics';
+
+const log = createLogger('worker');
 
 // GET http://localhost:4001/health: 200 when the worker is reading from Kafka and can reach
 // ClickHouse, 503 when not. For Docker and monitoring.
@@ -80,7 +82,7 @@ export function startHealthServer(consumer: Consumer, port = HEALTH_PORT) {
         });
         res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
     });
-    server.on('error', (err) => console.error(`[worker] The health check could not use port ${port}: ${err.message}`));
-    server.listen(port, () => console.log(`[worker] Health check on http://localhost:${port}/health`));
+    server.on('error', (err) => log.error(`The health check could not use port ${port}`, { err }));
+    server.listen(port, () => log.info(`Health check on http://localhost:${port}/health`));
     return server;
 }

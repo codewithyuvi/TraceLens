@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOverview } from '@/lib/clickhouse';
 import { getCurrentUser, getOwnedProjectIds, unauthorized } from '@/lib/auth';
 import { costOf, getPrices } from '@/lib/pricing';
+import { log } from '@/lib/log';
 
 // Days are cut at midnight in the reader's own time zone
 function timeZone(value: string | null) {
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
             models,
         });
     } catch (err) {
-        console.error('[api/overview] Error:', err);
+        await log.error('Could not load the overview', { err });
         return NextResponse.json({ error: 'Failed to load the overview' }, { status: 500 });
     }
 }

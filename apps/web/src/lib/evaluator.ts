@@ -1,6 +1,7 @@
 import { prisma } from '@llm-obs/db';
 import { getProviderKey } from './provider-keys';
 import { findProvider, PROVIDERS, type ProviderId } from './providers';
+import { log } from '@/lib/log';
 
 // A problem the user can fix. Its message is shown to them.
 export class EvalError extends Error {}
@@ -137,7 +138,7 @@ export async function runEvaluation(opts: {
         apiKey = userId ? await getProviderKey(userId, provider) : null;
     } catch (err) {
         // Saved with an ENCRYPTION_KEY this server no longer has (see docs/passwords.md)
-        console.error('[evals] Could not read a saved provider key:', (err as Error).message);
+        await log.error('Could not read a saved provider key', { err });
         throw new EvalError(`Your saved ${PROVIDERS[provider].name} key can't be read anymore. Save it again in Settings.`);
     }
     if (!apiKey) {

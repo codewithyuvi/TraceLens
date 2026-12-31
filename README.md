@@ -246,6 +246,9 @@ All settings are in `.env`. `.env.example` lists them with notes.
 | `GRAFANA_ADMIN_PASSWORD` | With monitoring on: the password of Grafana's `admin` account. See [docs/monitoring.md](docs/monitoring.md). |
 | `ALERT_EMAIL`, `ALERT_SLACK_WEBHOOK_URL` | With monitoring on: where alerts are sent, by email through `SMTP_URL` and to a Slack channel |
 | `PROMETHEUS_RETENTION` | With monitoring on: how long the numbers are kept (`30d`) |
+| `SENTRY_DSN` | Sends errors, with their request ids, to Sentry, GlitchTip or any tracker that works with the Sentry SDKs. Empty: errors are only logged. See [docs/logs.md](docs/logs.md). |
+| `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE` | The environment and version errors are filed under |
+| `LOG_LEVEL`, `LOG_FORMAT` | The lowest level logged (`info`), and `json` or `text` (JSON in production, text in development) |
 
 ## Health checks
 
@@ -262,6 +265,10 @@ For Docker, load balancers and monitoring. Each answers `200` when everything it
 ```
 
 Each check gives up after 2 seconds, so a stuck database can't make the health check hang. They pass again on their own once the database is back. While the worker starts, or reconnects after Kafka went away, `kafka` is `starting` or `restarting`.
+
+## Logs and errors
+
+Each app logs one JSON line per event, with the time, level, app and request id. Caddy gives each request an id, and it follows the request into Kafka and the worker. Set `SENTRY_DSN` to send errors to Sentry, GlitchTip or any tracker that works with the Sentry SDKs, each with its request id. See [docs/logs.md](docs/logs.md).
 
 ## Monitoring and alerts
 

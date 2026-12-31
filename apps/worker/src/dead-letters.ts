@@ -84,7 +84,8 @@ function show(letters: Letter[]) {
     for (const { message: m } of letters.slice(-20)) {
         const value = m.value?.toString() ?? '(empty)';
         console.log(
-            `- ${header(m, HEADER.failedAt)}  could not ${header(m, HEADER.stage)}: ${header(m, HEADER.error)}\n` +
+            `- ${header(m, HEADER.failedAt)}  could not ${header(m, HEADER.stage)}: ${header(m, HEADER.error)}` +
+                `${header(m, HEADER.requestId) ? `  (request ${header(m, HEADER.requestId)})` : ''}\n` +
                 `  ${value.length > 150 ? `${value.slice(0, 150)}...` : value}`
         );
     }
@@ -110,6 +111,8 @@ async function replay(letters: Letter[], ends: Map<number, string>) {
                     key: m.key,
                     value: m.value,
                     timestamp: m.timestamp,
+                    // Still names the request it first came with, if it fails again
+                    headers: header(m, HEADER.requestId) ? { [HEADER.requestId]: header(m, HEADER.requestId) } : undefined,
                 })),
             });
         }

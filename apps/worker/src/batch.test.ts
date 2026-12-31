@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClickHouseError } from '@clickhouse/client';
-import { processBatch, type DeadLetter, type IncomingMessage } from './batch';
+import { processBatch, REQUEST_ID_HEADER, requestIdOf, requestIdsOf, type DeadLetter, type IncomingMessage } from './batch';
 import type { ObservationRow, TraceRow } from './clickhouse';
 
 let offset = 0;
@@ -132,4 +132,18 @@ test('if the dead-letter topic cannot be reached, the batch fails so Kafka deliv
         },
     };
     await assert.rejects(processBatch([message('{not json')], deps), /Kafka is down/);
+});
+
+test('the requests behind a batch are read from each message, each once', () => {
+    const withId = (id?: string, asBuffer = true): IncomingMessage => ({
+        key: null,
+        value: null,
+        offset: '0',
+        timestamp: '0',
+        headers: id ? { [REQUEST_ID_HEADER]: asBuffer ? Buffer.from(id) : id } : undefined,
+    });
+    assert.equal(requestIdOf(withId('req-1234567')), 'req-1234567');
+    assert.equal(requestIdOf(withId()), undefined);
+    // Events sent before request ids existed have none
+    assert.deepEqual(requestIdsOf([withId('req-a'), withId(), withId('req-b', false), withId('req-a')]), ['req-a', 'req-b']);
 });

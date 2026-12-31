@@ -1,4 +1,7 @@
 import type { ClickHouseClient } from '@clickhouse/client';
+import { createLogger } from '@llm-obs/db';
+
+const log = createLogger('worker');
 
 // The same event can arrive twice: an SDK sends a batch again when it got no answer to the
 // first try, and the worker saves a batch again when it restarts before Kafka records it as
@@ -72,7 +75,7 @@ export async function ensureTables(clickhouse: ClickHouseClient) {
         const engine = await engineOf(clickhouse, name);
         if (engine === null) {
             await createTable(clickhouse, name, table);
-            console.log(`[worker] Created ClickHouse table "${name}"`);
+            log.info(`Created ClickHouse table "${name}"`);
             continue;
         }
         if (engine === 'ReplacingMergeTree') continue;
@@ -91,6 +94,6 @@ export async function ensureTables(clickhouse: ClickHouseClient) {
         await clickhouse.command({ query: `DROP TABLE ${moving}` });
         // Drops the copies already saved now, instead of at ClickHouse's next merge
         await clickhouse.command({ query: `OPTIMIZE TABLE ${name} FINAL` });
-        console.log(`[worker] Moved "${name}" to ReplacingMergeTree, which drops duplicates (${Date.now() - started} ms)`);
+        log.info(`Moved "${name}" to ReplacingMergeTree, which drops duplicates`, { ms: Date.now() - started });
     }
 }

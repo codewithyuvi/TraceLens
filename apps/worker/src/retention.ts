@@ -1,5 +1,7 @@
-import { prisma } from '@llm-obs/db';
+import { prisma, createLogger } from '@llm-obs/db';
 import { clickhouse } from './clickhouse';
+
+const log = createLogger('worker');
 
 const EVERY_MS = 60 * 60 * 1000;
 
@@ -30,14 +32,14 @@ export async function deleteOldTraces() {
             query_params,
         });
         await clickhouse.command({ query: `DELETE FROM traces WHERE ${old}`, query_params });
-        console.log(`[worker] Deleted ${count} traces older than ${retentionDays} days from project ${id}`);
+        log.info(`Deleted ${count} traces older than ${retentionDays} days`, { projectId: id });
     }
 }
 
 // Runs now and then every hour. A failed run is tried again at the next one.
 export function startRetention() {
     const run = () =>
-        deleteOldTraces().catch((err) => console.error('[worker] Deleting old traces failed:', err));
+        deleteOldTraces().catch((err) => log.error('Deleting old traces failed', { err }));
     void run();
     setInterval(run, EVERY_MS).unref();
 }

@@ -1,10 +1,17 @@
 import type { ClickHouseClient } from '@clickhouse/client';
 import { clickhouse as defaultClient } from './clickhouse';
 import { MIGRATIONS, type Migration } from './migrations';
+import { createLogger } from '@llm-obs/db';
 
 // Runs the ClickHouse migrations the database does not have yet, in order, and records each.
 // The worker runs this when it starts; `npm run db:migrate` runs it too. Returns the versions it ran.
-export async function migrateClickHouse(clickhouse: ClickHouseClient = defaultClient, migrations: Migration[] = MIGRATIONS, log = console.log) {
+const logger = createLogger('worker');
+
+export async function migrateClickHouse(
+    clickhouse: ClickHouseClient = defaultClient,
+    migrations: Migration[] = MIGRATIONS,
+    log = (message: string) => logger.info(message)
+) {
     const versions = migrations.map((m) => m.version);
     if (new Set(versions).size !== versions.length) throw new Error('Two ClickHouse migrations have the same version');
 

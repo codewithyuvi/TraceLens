@@ -1,13 +1,16 @@
 // npm run db:migrate runs this after the Postgres migrations
+import { createLogger } from '@llm-obs/db';
 import { clickhouse } from './clickhouse';
 import { migrateClickHouse } from './migrate';
 
-migrateClickHouse()
+const log = createLogger('migrate');
+
+migrateClickHouse(clickhouse, undefined, (message) => log.info(message))
     .then((ran) => {
-        if (ran.length === 0) console.log('[worker] ClickHouse is up to date');
+        if (ran.length === 0) log.info('ClickHouse is up to date');
     })
     .catch((err) => {
-        console.error(`[worker] ClickHouse migrations failed: ${err instanceof Error ? err.message : err}`);
+        log.error('ClickHouse migrations failed', { err });
         process.exitCode = 1;
     })
     .finally(() => clickhouse.close());

@@ -1,5 +1,9 @@
 import { Kafka, Partitioners, logLevel, type Admin, type Producer } from 'kafkajs';
 import type { DeadLetter } from './batch';
+import { createLogger } from '@llm-obs/db';
+import { REQUEST_ID_HEADER, requestIdOf } from './batch';
+
+const log = createLogger('worker');
 
 export const brokers = (process.env.KAFKA_BROKERS || '127.0.0.1:9092').split(',');
 export const topic = process.env.KAFKA_TRACE_TOPIC || 'llm-traces';
@@ -76,8 +80,8 @@ export async function ensureTopics() {
                     configEntries: [{ name: 'min.insync.replicas', value: String(minInsyncReplicas) }],
                 })),
             });
-            console.log(
-                `[worker] Created Kafka topics: ${missing.join(', ')} (${replicationFactor} copies, ${minInsyncReplicas} needed to confirm; ` +
+            log.info(
+                `Created Kafka topics: ${missing.join(', ')} (${replicationFactor} copies, ${minInsyncReplicas} needed to confirm; ` +
                     `${partitions} partitions for "${topic}")`
             );
         }
@@ -86,15 +90,15 @@ export async function ensureTopics() {
         // copies by itself, and partitions are left for a person to add: see docs/kafka.md.
         for (const t of await topicsMetadata(admin, [topic, deadLetterTopic])) {
             if (t.name === topic && t.partitions.length < partitions) {
-                console.warn(
-                    `[worker] Kafka topic "${t.name}" has ${t.partitions.length} partition${t.partitions.length === 1 ? '' : 's'}, not ${partitions}, ` +
+                log.warn(
+                    `Kafka topic "${t.name}" has ${t.partitions.length} partition${t.partitions.length === 1 ? '' : 's'}, not ${partitions}, ` +
                         `so at most ${t.partitions.length} worker${t.partitions.length === 1 ? '' : 's'} can read it. Add partitions as docs/kafka.md shows.`
                 );
             }
             const copies = Math.min(...t.partitions.map((p) => p.replicas.length));
             if (copies < replicationFactor) {
-                console.warn(
-                    `[worker] Kafka topic "${t.name}" keeps ${copies} cop${copies === 1 ? 'y' : 'ies'} of each event, not ${replicationFactor}. ` +
+                log.warn(
+                    `Kafka topic "${t.name}" keeps ${copies} cop${copies === 1 ? 'y' : 'ies'} of each event, not ${replicationFactor}. ` +
                         'Add copies with kafka-reassign-partitions.sh (see docs/kafka.md).'
                 );
             }
@@ -112,6 +116,8 @@ export const HEADER = {
     sourcePartition: 'tracelens-source-partition',
     sourceOffset: 'tracelens-source-offset',
     failedAt: 'tracelens-failed-at',
+    // From the ingest API, kept so a dead letter still names the request it came with
+    requestId: REQUEST_ID_HEADER,
 } as const;
 
 // Sends failed events to the dead-letter topic unchanged, with why they failed in the headers.
@@ -126,6 +132,7 @@ export async function sendDeadLetters(producer: Producer, partition: number, let
             value: message.value,
             timestamp: message.timestamp,
             headers: {
+                ...(requestIdOf(message) ? { [HEADER.requestId]: requestIdOf(message) } : {}),
                 [HEADER.error]: error,
                 [HEADER.stage]: stage,
                 [HEADER.sourceTopic]: topic,

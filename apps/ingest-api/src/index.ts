@@ -1,5 +1,16 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { checkSecrets, hashApiKey, healthReport, prisma, probe } from '@llm-obs/db';
+import {
+    checkSecrets,
+    createLogger,
+    flushErrorReports,
+    hashApiKey,
+    healthReport,
+    prisma,
+    probe,
+    requestIdFrom,
+    startErrorTracking,
+    withRequestId,
+} from '@llm-obs/db';
 import { connectKafka, kafkaAnswers, publishEvents } from './kafka';
 import { countEvents, countKafkaFailure, countRequests, registry } from './metrics';
 import { createSharedRateLimiter, limitFromEnv, redisStore } from './rate-limit';
@@ -9,6 +20,10 @@ import { redactEvent } from './redact';
 import { spansToEvents } from './otel-events';
 import { decodeProtobuf, encodeProtobufResponse, OtlpError, readSpans } from './otlp';
 import { checkEvents, describeProblems, type TraceEvent } from './validate';
+
+// Errors go to the tracker at SENTRY_DSN, if set (docs/logs.md)
+startErrorTracking('ingest-api');
+const log = createLogger('ingest-api');
 
 const app = express();
 // Behind a proxy such as Caddy, the client's address comes from the proxy's X-Forwarded-For
@@ -29,7 +44,15 @@ const store = redis && redisStore(redis);
 // so floods of invalid requests stay cheap
 const takeIpSlot = createSharedRateLimiter({ name: 'ip', limit: limitFromEnv(process.env.INGEST_IP_RATE_LIMIT, 2400), store });
 
-// First, so every answer is counted, including ones the IP limit turns away
+// Each request gets an id: Caddy's, or a new one. Logs, error reports and the Kafka messages
+// of this request carry it, and the answer gives it back, so a user can quote it.
+app.use((req, res, next) => {
+    const requestId = requestIdFrom(req.get('x-request-id'));
+    res.set('X-Request-Id', requestId);
+    withRequestId(requestId, next);
+});
+
+// So every answer is counted, including ones the IP limit turns away
 app.use(countRequests);
 
 app.use('/v1', async (req, res, next) => {
@@ -80,7 +103,7 @@ async function requireProject(req: Request, res: Response, next: NextFunction) {
     try {
         projectId = await resolveProjectId(apiKey);
     } catch (err) {
-        console.error('[ingest-api] Failed to check API key:', err);
+        log.error('Could not check an API key', { err });
         res.status(503).json({ error: 'Could not check API key' });
         return;
     }
@@ -126,7 +149,7 @@ app.get('/v1/prompts/:name', requireProject, async (req, res) => {
         }
         res.json({ prompt });
     } catch (err) {
-        console.error('[ingest-api] Failed to load prompt:', err);
+        log.error('Could not load a prompt', { err });
         res.status(503).json({ error: 'Could not load the prompt' });
     }
 });
@@ -160,7 +183,7 @@ app.post('/v1/traces', requireProject, async (req, res) => {
         res.status(202).json({ accepted: events.length });
     } catch (err) {
         countKafkaFailure();
-        console.error('[ingest-api] Failed to publish to Kafka:', err);
+        log.error('Could not queue events in Kafka', { err, events: events.length });
         res.status(500).json({ error: 'Failed to enqueue events' });
     }
 });
@@ -199,7 +222,7 @@ app.post(
             countEvents('otel', events.length);
         } catch (err) {
             countKafkaFailure();
-            console.error('[ingest-api] Failed to publish OpenTelemetry spans:', err);
+            log.error('Could not queue OpenTelemetry spans in Kafka', { err, spans: spans.length });
             // 503 tells exporters to send it again later
             res.status(503).json({ error: 'Failed to enqueue spans' });
             return;
@@ -214,20 +237,33 @@ app.post(
     }
 );
 
+// Errors no route handled. Bad JSON and too-large bodies keep their 400 and 413.
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = Number((err as { status?: number }).status);
+    if (status >= 400 && status < 500) {
+        res.status(status).json({ error: (err as Error).message });
+        return;
+    }
+    log.error('Request failed', { err });
+    res.status(500).json({ error: 'Internal error' });
+});
+
 async function start() {
     checkSecrets('ingest-api'); // Stops here in production if a database password is a default
     await connectKafka();
     app.listen(PORT, () => {
-        console.log(`[ingest-api] Listening on http://localhost:${PORT}`);
-        console.log(
+        log.info(`Listening on http://localhost:${PORT}`);
+        log.info(
             redis
-                ? '[ingest-api] Rate limits are shared through Redis'
-                : '[ingest-api] Rate limits are counted in this process only; set REDIS_URL to share them between servers'
+                ? 'Rate limits are shared through Redis'
+                : 'Rate limits are counted in this process only; set REDIS_URL to share them between servers'
         );
     });
 }
 
-start().catch((err) => {
-    console.error('[ingest-api] Startup error:', err);
+start().catch(async (err) => {
+    log.error('Could not start', { err });
+    await flushErrorReports();
     process.exit(1);
 });

@@ -48,8 +48,21 @@ export function startErrorTracking(service: string) {
         dsn,
         environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
         release: process.env.SENTRY_RELEASE || undefined,
-        // No IP addresses, cookies or request bodies: traces can hold personal data
-        sendDefaultPii: false,
+        // Only the error, its stack and the details we add. Requests hold API keys, and traces can
+        // hold personal data, so no headers, cookies, bodies, queries or variable values are sent.
+        dataCollection: {
+            userInfo: false,
+            cookies: false,
+            httpHeaders: false,
+            httpBodies: [],
+            urlQueryParams: false,
+            graphQL: { document: false, variables: false },
+            genAI: { inputs: false, outputs: false },
+            mcp: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            stackFrameVariables: false,
+        },
         initialScope: { tags: { service } },
     });
     tracking = true;
@@ -79,7 +92,9 @@ function report(message: string, fields: LogFields) {
 const errorFields = (err: unknown) =>
     err instanceof Error ? { type: err.name, message: err.message, stack: err.stack } : { message: String(err) };
 
-let output = (line: string, level: Level) => (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(line + '\n');
+let output = (line: string, level: Level): void => {
+    (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(line + '\n');
+};
 
 // Tests read what would be written
 export function setLogOutput(write: (line: string, level: Level) => void) {

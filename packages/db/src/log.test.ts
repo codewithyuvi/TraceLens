@@ -109,6 +109,10 @@ test('with SENTRY_DSN, an error reaches the tracker with its request id', async 
     assert.equal(kafka.tags.request_id, 'req-sent-12345');
     assert.equal(kafka.tags.service, 'test-app');
     assert.deepEqual(kafka.contexts.details, { message: 'Failed to publish to Kafka', events: 4 });
+    // Nothing from requests, and no variable values from the stack
+    assert.equal(kafka.request, undefined);
+    assert.equal(kafka.user, undefined);
+    assert.ok(kafka.exception.values[0].stacktrace.frames.every((f: { vars?: unknown }) => f.vars === undefined));
 
     // A worker batch mixes requests: every one is listed, once
     assert.equal(dead.message, 'Events went to the dead-letter topic');

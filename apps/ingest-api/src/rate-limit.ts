@@ -1,4 +1,5 @@
 import type Redis from 'ioredis';
+import { createLogger } from '@llm-obs/db';
 
 // Fixed-window request counter, held in memory, so each ingest-api process counts separately.
 // Used alone when there is no Redis, and as the fallback while Redis cannot be reached.
@@ -58,6 +59,8 @@ export function redisStore(redis: Redis): CounterStore {
     };
 }
 
+const log = createLogger('ingest-api');
+
 // Counts requests in the shared store, so every ingest server enforces one limit together.
 // If the store fails, counts in this process instead and says so, so ingest keeps working.
 export function createSharedRateLimiter(opts: {
@@ -69,7 +72,7 @@ export function createSharedRateLimiter(opts: {
     now?: () => number;
 }) {
     const windowMs = opts.windowMs ?? 60_000;
-    const warn = opts.warn ?? ((message: string) => console.warn(message));
+    const warn = opts.warn ?? ((message: string) => log.warn(message));
     const local = createRateLimiter(opts.limit, windowMs, opts.now);
     let failing = false;
 

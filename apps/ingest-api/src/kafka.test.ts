@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Partitioners } from 'kafkajs';
-import { toMessages } from './kafka';
+import { REQUEST_ID_HEADER, toMessages } from './kafka';
 
 const trace = (traceId: string) => ({ kind: 'trace', data: { traceId, name: 't' } });
 const step = (traceId: string, spanId: string) => ({ kind: 'observation', data: { traceId, spanId, name: 's' } });
@@ -30,4 +30,13 @@ test("a trace's events all map to one partition, and traces spread over all of t
         used.add([...partitions][0]);
     }
     assert.equal(used.size, 6);
+});
+
+test('each message carries the id of the request it came in with', () => {
+    const messages = toMessages('p1', [trace('t1'), step('t1', 's1')], 'req-0f9c2d1e');
+    assert.deepEqual(
+        messages.map((m) => m.headers),
+        [{ [REQUEST_ID_HEADER]: 'req-0f9c2d1e' }, { [REQUEST_ID_HEADER]: 'req-0f9c2d1e' }]
+    );
+    assert.equal(toMessages('p1', [trace('t1')])[0].headers, undefined);
 });

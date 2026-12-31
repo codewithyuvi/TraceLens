@@ -27,7 +27,10 @@
   "overrides": {
     "effect": "3.22.6",
     "deepmerge-ts": "8.0.2",
-    "postcss": "8.5.35"
+    "postcss": "8.5.35",
+    "@sentry/bundler-plugins": {
+      "glob": "15.0.20"
+    }
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

@@ -12,3 +12,4 @@ export * from '@prisma/client';
 export * from './keys';
 export * from './secrets';
 export * from './health';
+export * from './log';
